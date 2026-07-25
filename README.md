@@ -16,7 +16,7 @@ The context layer keeps it honest and grounded; the scanner layer is the actual
 "alert me now" capability. Neither depends on a service that can revoke access
 or a ToS we're violating.
 
-![Map — crime context, live scanner incidents, and a layer filter](docs/map.png)
+![Map showing crime context, live scanner incidents, and a layer filter](docs/map.png)
 
 *The map: crime pins by type, optional live CAD, and live scanner incidents
 geocoded from alerts, all toggleable from the Layers panel. (Screenshots use a
@@ -42,15 +42,15 @@ scanner_transcribe.py  spool/ ──► mlx-whisper ──► match ──► mi
 
 You need two things, both kept out of git:
 
-1. **`config.json`** — copy `config.example.json` to `config.json` and fill in:
-   - `home.lat` / `home.lng` — your home coordinates (look up your address on
+1. **`config.json`**: copy `config.example.json` to `config.json` and fill in:
+   - `home.lat` / `home.lng`: your home coordinates (look up your address on
      any map, right-click → coordinates). Drives the radius filter. **Never
      committed.**
-   - `radius_miles` — how close counts as "near home" (0.75 is a good start).
-   - `alerts.near_streets` — lowercased street names in/around your radius. These
+   - `radius_miles`: how close counts as "near home" (0.75 is a good start).
+   - `alerts.near_streets`: lowercased street names in/around your radius. These
      are what get matched against spoken dispatch audio. The more complete, the
      better the geo-filtering.
-   - `scanner.username` / `scanner.password` — a **free** Broadcastify account.
+   - `scanner.username` / `scanner.password`: a **free** Broadcastify account.
      Needed because free live feeds are account-gated. *Or* paste a
      `scanner.stream_url_override` grabbed from the logged-in web player's
      Network tab (more reliable; URLs can rotate).
@@ -67,7 +67,7 @@ You need two things, both kept out of git:
 ### Run it
 
 ```sh
-# context layer — try it immediately, no account needed:
+# context layer: try it immediately, no account needed
 python3 crime_pull.py
 
 # scanner layer (after config.json has Broadcastify creds):
@@ -79,19 +79,19 @@ python3 scanner_capture.py        # terminal 1
 
 A full-featured control panel (`app.py`, Flask + pywebview, http://127.0.0.1:5018):
 
-- **Dashboard** — service health pills (click to start/stop), live transcript
+- **Dashboard**: service health pills (click to start/stop), live transcript
   stream (feed-tagged), scanner alerts, counters, and a **Listen** control to tune
   into any configured feed's live audio in-app (streamed via the backend).
 
-![Dashboard — live transcript and scanner alerts](docs/dashboard.png)
+![Dashboard with live transcript and scanner alerts](docs/dashboard.png)
 
-- **Map** — Leaflet map with your home marker and radius ring. A **Layers**
+- **Map**: Leaflet map with your home marker and radius ring. A **Layers**
   panel (top-right) toggles each layer on/off: crime pins by type (violent /
   property / other), the optional **Live CAD** layer, and the **Live Scanner**
-  layer — incidents geocoded (approximately) from scanner alerts that drop onto
+  layer: incidents geocoded (approximately) from scanner alerts that drop onto
   the map as they're heard and refresh every ~10s. Crime pins note their publish
   lag; scanner pins are marked approximate.
-- **Settings** — geocode your address, set radius, add/remove feeds from the live
+- **Settings**: geocode your address, set radius, add/remove feeds from the live
   KC directory, edit near-streets / priority keywords / quiet hours, toggle voice
   alerts, manage the Broadcastify login. Save and optionally restart capture in
   one click.
@@ -124,15 +124,15 @@ time, so no machine-specific paths are committed either.
 
 Nothing here is hardcoded to Kansas City beyond the example config:
 
-- **Crime layer** — works with any city's Socrata open-data portal. In
+- **Crime layer**: works with any city's Socrata open-data portal. In
   `config.json` set `crime.domain` and `crime.incidents_dataset` to that city's
   crime dataset, and map `crime.fields` to its column names (the date, offense,
   address, and location-point columns). Most large US cities publish a Socrata
   crime dataset; some use ArcGIS instead (a small fetch tweak).
-- **Scanner layer** — Broadcastify covers most of the US (and beyond). Set
+- **Scanner layer**: Broadcastify covers most of the US (and beyond). Set
   `scanner.directory_url` to your metro/county listing page and pick feeds from
   it in the GUI. Capture and transcription are location-agnostic.
-- **Alerts** — `home`, `radius_miles`, and `near_streets` are all config.
+- **Alerts**: `home`, `radius_miles`, and `near_streets` are all config.
 
 ### Real-time CAD layer
 
@@ -150,11 +150,11 @@ own CAD lags, so it's off by default here.
 The same "near home, real-time, on-device" pattern extends to other free, official
 feeds (good contributions):
 
-- **NWS weather alerts** (`api.weather.gov/alerts`) — free, no auth, nationwide
+- **NWS weather alerts** (`api.weather.gov/alerts`): free, no auth, nationwide
   real-time severe-weather/emergency alerts by point. High value, easy add.
-- **USGS earthquakes** — free real-time GeoJSON feeds.
-- **NASA FIRMS / Watch Duty** — wildfire detection (Watch Duty is West-US).
-- **State 511 / Open511** — traffic incidents and road closures.
+- **USGS earthquakes**: free real-time GeoJSON feeds.
+- **NASA FIRMS / Watch Duty**: wildfire detection (Watch Duty is West-US).
+- **State 511 / Open511**: traffic incidents and road closures.
 
 ## Responsible use
 
@@ -169,7 +169,7 @@ verified fact or act on it as if it were dispatched to you.
 
 $0 as configured. Free Broadcastify account, on-device transcription. Broadcastify
 Premium ($30/yr) would only add ad-free streaming and 365-day archive backfill
-for overnight gaps — optional, add it only if the feed proves its worth.
+for overnight gaps. Optional; add it only if the feed proves its worth.
 
 ## Honest limitations
 
