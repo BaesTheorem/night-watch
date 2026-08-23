@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- NWS severe-weather poll (every 5 min). Free api.weather.gov, no auth.
+     Disable with nws.enabled=false in config.json. Installed by ./install.sh,
+     which fills in the /Users/alexhedtke/Documents/night-watch paths for your checkout. -->
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <key>Label</key><string>com.nightwatch.nws</string>
+  <key>ProgramArguments</key>
+  <array>
+    <string>/Users/alexhedtke/Documents/night-watch/.venv/bin/python</string>
+    <string>/Users/alexhedtke/Documents/night-watch/nws_pull.py</string>
+  </array>
+  <key>WorkingDirectory</key><string>/Users/alexhedtke/Documents/night-watch</string>
+  <key>StartInterval</key><integer>300</integer>
+  <key>StandardOutPath</key><string>/Users/alexhedtke/Documents/night-watch/logs/nws.out.log</string>
+  <key>StandardErrorPath</key><string>/Users/alexhedtke/Documents/night-watch/logs/nws.err.log</string>
+</dict>
+</plist>

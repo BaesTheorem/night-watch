@@ -31,8 +31,14 @@
     "lookback_hours": 24,
     "app_token": ""
   },
+  "nws": {
+    "_comment": "National Weather Service alerts for the home point (free, no auth, real-time, nationwide). min_severity: lowest severity that notifies (Moderate/Severe/Extreme; NWS ranks tornado warnings Extreme, severe thunderstorm warnings Severe). override_quiet_severity: alerts at or above this ignore quiet hours. Map shows warning polygons; status bar shows the worst active alert.",
+    "enabled": true,
+    "min_severity": "Severe",
+    "override_quiet_severity": "Extreme"
+  },
   "scanner": {
-    "_comment": "Broadcastify live audio (real-time alert layer). Free account required; stream URLs are session-gated, so the script logs in to fetch them. Add one or more feeds; each runs its own capture. directory_url is the Broadcastify listing the GUI's feed picker reads — set it to your metro/county page (browse from broadcastify.com/listen). whisper_model: any mlx-community Whisper repo; large-v3-turbo is the accuracy/speed sweet spot for batch scanner audio on Apple Silicon (small.en is lighter but worse on degraded radio). whisper_prompt: optional override for the decoder bias prompt; leave empty to auto-build it from near_streets + priority_keywords.",
+    "_comment": "Broadcastify live audio (real-time alert layer). Free account required; stream URLs are session-gated, so the script logs in to fetch them. Add one or more feeds; each runs its own capture. directory_url is the Broadcastify listing the GUI's feed picker reads; set it to your metro/county page (browse from broadcastify.com/listen). whisper_model: any mlx-community Whisper repo; large-v3-turbo is the accuracy/speed sweet spot for batch scanner audio on Apple Silicon (small.en is lighter but worse on degraded radio). whisper_prompt: optional override for the decoder bias prompt; leave empty to auto-build it from near_streets + priority_keywords. max_segment_age_minutes: after downtime, spooled audio older than this is discarded instead of transcribed, so a backlog never fires hours-late alerts.",
     "directory_url": "https://www.broadcastify.com/listen/mid/63",
     "feeds": [
       { "id": "36219", "name": "KC Fire", "stream_url": "" },
@@ -41,6 +47,7 @@
     "username": "",
     "password": "",
     "segment_seconds": 30,
+    "max_segment_age_minutes": 60,
     "whisper_model": "mlx-community/whisper-large-v3-turbo",
     "whisper_prompt": ""
   },
