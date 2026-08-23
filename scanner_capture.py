@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Night Watch — scanner capture.
+Night Watch: scanner capture.
 
 Connects to one or more Broadcastify live feeds and writes rolling 16 kHz mono
 WAV segments into spool/ for the transcriber. One ffmpeg process per feed;
@@ -14,6 +14,7 @@ Supply EITHER:
 plus scanner.username / scanner.password (free account), or a per-feed
 "stream_url" override grabbed from the logged-in web player's Network tab.
 """
+import glob
 import os
 import re
 import subprocess
@@ -97,6 +98,10 @@ def spawn(feed, stream_url, seg):
     cmd = [
         FFMPEG, "-hide_banner", "-loglevel", "warning",
         "-reconnect", "1", "-reconnect_streamed", "1", "-reconnect_delay_max", "30",
+        # A dead TCP connection otherwise stalls ffmpeg forever: the process
+        # stays alive, writes nothing, and the supervisor sees no exit. 30s
+        # read timeout (microseconds) turns a stall into an exit + relaunch.
+        "-rw_timeout", "30000000",
         "-user_agent", UA, "-i", stream_url,
         "-ar", "16000", "-ac", "1",
         "-f", "segment", "-segment_time", str(seg), "-reset_timestamps", "1",
@@ -104,6 +109,30 @@ def spawn(feed, stream_url, seg):
     ]
     log(f"capture: starting feed {feed['id']} ({feed['name']})")
     return subprocess.Popen(cmd)
+
+
+def newest_segment_age(fid):
+    """Seconds since this feed last produced a segment (inf if none)."""
+    times = [os.path.getmtime(f) for f in glob.glob(os.path.join(SPOOL, f"seg-{fid}-*.wav"))]
+    return time.time() - max(times) if times else float("inf")
+
+
+def sweep_spool(max_age_s=4 * 3600):
+    """Janitor: if the transcriber is down, the spool grows without bound
+    (~1 MB per feed per segment adds up to gigabytes a day). Anything older
+    than the transcriber's own staleness cutoff is garbage; delete it here too
+    so a dead transcriber can't fill the disk."""
+    now = time.time()
+    swept = 0
+    for f in glob.glob(os.path.join(SPOOL, "seg-*.wav")):
+        try:
+            if now - os.path.getmtime(f) > max_age_s:
+                os.remove(f)
+                swept += 1
+        except OSError:
+            pass
+    if swept:
+        log(f"capture: swept {swept} old segment(s) the transcriber never consumed")
 
 
 def main():
@@ -115,27 +144,39 @@ def main():
         sys.exit("No feeds configured. Set scanner.feeds or scanner.feed_id. See README.")
 
     op = login(cfg)
-    procs = {}  # feed_id -> (feed, Popen)
+    procs = {}  # feed_id -> (feed, Popen, started_epoch)
     for f in feeds:
         try:
-            procs[f["id"]] = (f, spawn(f, resolve_stream(op, f), seg))
+            procs[f["id"]] = (f, spawn(f, resolve_stream(op, f), seg), time.time())
         except SystemExit:
             raise
         except Exception as e:  # noqa: BLE001
             log(f"capture: feed {f['id']} failed to start: {e!r}")
 
-    # supervise: relaunch any ffmpeg that dies (re-login if the session went stale)
+    # supervise: relaunch any ffmpeg that dies (re-login if the session went
+    # stale), and kill any that is alive but has stopped producing segments
+    # (a stall -rw_timeout didn't catch, e.g. a slow-drip connection).
+    stall_after = 3 * seg + 60
+    last_sweep = 0.0
     while True:
         time.sleep(10)
-        for fid, (f, p) in list(procs.items()):
-            if p.poll() is not None:
-                log(f"capture: feed {fid} exited ({p.returncode}); relaunching")
-                try:
-                    if op is None or not f.get("stream_url"):
-                        op = login(cfg)
-                    procs[fid] = (f, spawn(f, resolve_stream(op, f), seg))
-                except Exception as e:  # noqa: BLE001
-                    log(f"capture: feed {fid} relaunch failed: {e!r}; retry in 10s")
+        if time.time() - last_sweep > 900:
+            sweep_spool()
+            last_sweep = time.time()
+        for fid, (f, p, started) in list(procs.items()):
+            if p.poll() is None:
+                running_for = time.time() - started
+                if running_for > stall_after and newest_segment_age(fid) > stall_after:
+                    log(f"capture: feed {fid} stalled (no segment in {int(stall_after)}s); killing")
+                    p.kill()
+                continue
+            log(f"capture: feed {fid} exited ({p.returncode}); relaunching")
+            try:
+                if op is None or not f.get("stream_url"):
+                    op = login(cfg)
+                procs[fid] = (f, spawn(f, resolve_stream(op, f), seg), time.time())
+            except Exception as e:  # noqa: BLE001
+                log(f"capture: feed {fid} relaunch failed: {e!r}; retry in 10s")
 
 
 if __name__ == "__main__":

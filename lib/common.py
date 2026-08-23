@@ -3,6 +3,7 @@ import json
 import math
 import os
 import sys
+import tempfile
 from datetime import datetime
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -29,6 +30,25 @@ def load_config():
     if cfg.get("vault_dir"):
         cfg["vault_dir"] = os.path.expanduser(cfg["vault_dir"])
     return cfg
+
+
+def write_json_atomic(path, obj, indent=None):
+    """Write JSON via temp file + rename so a crash mid-write never leaves a
+    torn file. config.json and the data/*.json files are read by several
+    processes; a partial write there takes the whole pipeline down."""
+    d = os.path.dirname(path) or "."
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".tmp-", suffix=".json")
+    try:
+        with os.fdopen(fd, "w") as f:
+            json.dump(obj, f, indent=indent)
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
 
 
 def haversine_miles(lat1, lng1, lat2, lng2):

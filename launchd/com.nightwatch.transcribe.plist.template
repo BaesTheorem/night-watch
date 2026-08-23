@@ -11,6 +11,8 @@
   </array>
   <key>WorkingDirectory</key><string>__DIR__</string>
   <key>KeepAlive</key><true/>
+  <!-- pace crash loops: a bad login otherwise hammers Broadcastify every 10s -->
+  <key>ThrottleInterval</key><integer>30</integer>
   <key>StandardOutPath</key><string>__DIR__/logs/transcribe.out.log</string>
   <key>StandardErrorPath</key><string>__DIR__/logs/transcribe.err.log</string>
 </dict>

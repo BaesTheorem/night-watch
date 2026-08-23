@@ -1,5 +1,5 @@
 #!/bin/bash
-# Night Watch — install the launchd services for the current checkout.
+# Night Watch: install the launchd services for the current checkout.
 # Fills the __DIR__ / __PYTHON__ placeholders in launchd/*.plist.template,
 # writes real plists to ~/Library/LaunchAgents, and (re)loads them.
 set -e

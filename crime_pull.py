@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Night Watch — KC crime/CAD context layer.
+Night Watch: KC crime/CAD context layer.
 
 Pulls geocoded KCPD incident data from the city's open-data portal (Socrata),
 filters to a radius around home, and writes a "Neighborhood Watch" digest note
@@ -17,7 +17,7 @@ import urllib.request
 from collections import Counter
 from datetime import datetime, timedelta
 
-from lib.common import ROOT, haversine_miles, load_config, log
+from lib.common import ROOT, haversine_miles, load_config, log, write_json_atomic
 
 # Default field names match the KC dataset; override crime.fields in config.json
 # to point at any other Socrata crime dataset (any city's open-data portal).
@@ -97,7 +97,7 @@ def render_note(cfg, incidents):
         f"radius_miles: {radius}",
         "source: KC Open Data (KCPD), official + geocoded, multi-week publishing lag",
         "---",
-        f"### Neighborhood Watch — crime within {radius} mi of {home['label']}",
+        f"### Neighborhood Watch: crime within {radius} mi of {home['label']}",
         "",
         f"> [!info] Context layer, not live alerts. KCPD publishes this data with a lag. "
         f"Most recent incident here is **{newest}**{lag_days}. Real-time awareness comes "
@@ -112,7 +112,11 @@ def render_note(cfg, incidents):
     lines += ["", "#### Most recent (closest first within each day)", ""]
     lines.append("| Date | Offense | Distance | Address |")
     lines.append("|---|---|---|---|")
-    for i in sorted(incidents, key=lambda x: (x["date"], x["dist_mi"] if x["dist_mi"] is not None else 9), reverse=True)[:40]:
+    # newest day first; within a day, closest first (negate distance because
+    # the whole key is reversed for the date ordering)
+    def recency_key(x):
+        return (x["date"], -(x["dist_mi"] if x["dist_mi"] is not None else 9999))
+    for i in sorted(incidents, key=recency_key, reverse=True)[:40]:
         d = f"{i['dist_mi']} mi" if i["dist_mi"] is not None else "?"
         lines.append(f"| {i['date']} | {i['offense']} | {d} | {i['address']} |")
     lines.append("")
@@ -127,9 +131,8 @@ def main():
 
     # persist raw
     data_dir = os.path.join(ROOT, "data")
-    os.makedirs(data_dir, exist_ok=True)
-    with open(os.path.join(data_dir, "crime.json"), "w") as f:
-        json.dump({"generated": datetime.now().isoformat(), "incidents": incidents}, f, indent=2)
+    write_json_atomic(os.path.join(data_dir, "crime.json"),
+                      {"generated": datetime.now().isoformat(), "incidents": incidents})
 
     # write vault note
     vault_dir = cfg["vault_dir"]

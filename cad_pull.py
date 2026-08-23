@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
-Night Watch — real-time CAD / calls-for-service layer (optional).
+Night Watch: real-time CAD / calls-for-service layer (optional).
 
 Unlike the crime layer (geocoded but published weeks late), many cities publish a
 genuinely real-time "calls for service" / dispatch feed. Where one exists, this
 pulls recent calls within your radius, writes them for the map, and (optionally)
-alerts on new ones — true near-real-time awareness without the scanner.
+alerts on new ones: true near-real-time awareness without the scanner.
 
 Enable + point it at your city in config.json under `cad` (disabled by default;
 see config.example.json for a working Seattle example). KC's own CAD lags, so
@@ -17,7 +17,7 @@ import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta
 
-from lib.common import ROOT, haversine_miles, load_config, log
+from lib.common import ROOT, haversine_miles, load_config, log, write_json_atomic
 
 DEFAULT_FIELDS = {
     "id": "incident_number", "datetime": "datetime", "type": "type",
@@ -88,9 +88,8 @@ def main():
     log(f"cad: {len(items)} live calls within {cfg['radius_miles']} mi")
 
     data_dir = os.path.join(ROOT, "data")
-    os.makedirs(data_dir, exist_ok=True)
-    with open(os.path.join(data_dir, "cad.json"), "w") as fp:
-        json.dump({"generated": datetime.now().isoformat(), "incidents": items}, fp, indent=2)
+    write_json_atomic(os.path.join(data_dir, "cad.json"),
+                      {"generated": datetime.now().isoformat(), "incidents": items})
 
     # optional alerting on genuinely new calls (deduped by id)
     if cfg.get("cad", {}).get("alert"):
@@ -99,13 +98,13 @@ def main():
         seen = set(json.load(open(seen_path))) if not first_run else set()
         new = [i for i in items if i["id"] and i["id"] not in seen]
         seen.update(i["id"] for i in items if i["id"])
-        with open(seen_path, "w") as fp:
-            json.dump(sorted(seen), fp)
+        write_json_atomic(seen_path, sorted(seen))
         if not first_run and new:
-            from scanner_transcribe import match_alerts, notify
+            from scanner_transcribe import in_quiet_hours, match_alerts, notify
+            quiet = in_quiet_hours(cfg)
             for i in new:
                 sev = "priority" if match_alerts(i["type"], cfg) else "nearby"
-                notify(cfg, f"{i['type']} at {i['address']} ({i['dist_mi']} mi)", sev, quiet=False)
+                notify(cfg, f"{i['type']} at {i['address']} ({i['dist_mi']} mi)", sev, quiet=quiet)
             log(f"cad: alerted on {len(new)} new call(s)")
 
 
