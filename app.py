@@ -1,10 +1,18 @@
 #!/usr/bin/env python3
 """
-Night Watch — desktop GUI.
+Night Watch desktop GUI.
 
 Flask backend + pywebview window. Read-only monitoring (live transcript, alerts,
 crime map, service health) plus control (edit config, switch feeds, start/stop
-services). Runs on http://127.0.0.1:5017.
+services). Runs on http://127.0.0.1:5018.
+
+The API binds to loopback only, and is additionally guarded against
+cross-origin abuse: mutating endpoints require an X-NightWatch header (a
+custom header forces a CORS preflight, which never passes because no CORS
+headers are served), and all requests must carry a loopback Host header
+(blocks DNS-rebinding). Without this, any webpage could POST a new
+config.json, and config.json includes notify_command, a path that gets
+executed.
 """
 try:
     import setproctitle
@@ -21,9 +29,9 @@ import urllib.parse
 import urllib.request
 from datetime import datetime
 
-from flask import Flask, Response, jsonify, redirect, request, send_from_directory
+from flask import Flask, jsonify, redirect, request, send_from_directory
 
-from lib.common import CONFIG_PATH, ROOT, load_config
+from lib.common import CONFIG_PATH, ROOT, load_config, write_json_atomic
 
 DATA = os.path.join(ROOT, "data")
 SPOOL = os.path.join(ROOT, "spool")
@@ -33,14 +41,25 @@ SERVICES = {
     "transcribe": "com.nightwatch.transcribe",
     "crime": "com.nightwatch.crime",
     "cad": "com.nightwatch.cad",
+    "nws": "com.nightwatch.nws",
 }
-# crime (weekly) and cad (every 15 min) are scheduled jobs, not daemons — they're
-# "scheduled", not "on/off". Don't bootout them (that would unschedule them).
-SCHEDULED = {"crime", "cad"}
+# crime (weekly), cad (15 min), and nws (5 min) are scheduled jobs, not daemons.
+# They're "scheduled", not "on/off". Don't bootout them (that would unschedule).
+SCHEDULED = {"crime", "cad", "nws"}
 UA = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36"
+ALLOWED_HOSTS = {f"127.0.0.1:{PORT}", f"localhost:{PORT}", "127.0.0.1", "localhost"}
 _feeds_cache = {}
 
 app = Flask(__name__, static_folder=os.path.join(ROOT, "static"))
+
+
+@app.before_request
+def _guard():
+    if request.host not in ALLOWED_HOSTS:
+        return jsonify({"error": "bad host"}), 403
+    if request.method == "POST" and request.headers.get("X-NightWatch") != "1":
+        return jsonify({"error": "missing X-NightWatch header"}), 403
+    return None
 
 
 # ---- helpers ---------------------------------------------------------------
@@ -52,19 +71,44 @@ def _vault_dir():
         return ""
 
 
-def _launchctl_running():
-    """Map service-key -> running bool from `launchctl list`."""
+def _launchctl_state():
+    """Map service-key -> {loaded, running} from `launchctl list`. A label
+    absent from the list means the LaunchAgent isn't installed at all, which
+    the GUI surfaces (start/stop can't work until ./install.sh runs)."""
     try:
         out = subprocess.run(["launchctl", "list"], capture_output=True, text=True, timeout=10).stdout
     except Exception:
-        return {k: False for k in SERVICES}
-    running = {}
+        return {k: {"loaded": False, "running": False} for k in SERVICES}
+    state = {}
     for key, label in SERVICES.items():
-        running[key] = any(
-            label in line and not line.startswith("-\t") and line.split("\t")[0].strip().lstrip("-").isdigit()
-            for line in out.splitlines() if label in line
-        )
-    return running
+        loaded = running = False
+        for line in out.splitlines():
+            if line.split("\t")[-1].strip() == label:
+                loaded = True
+                running = line.split("\t")[0].strip().isdigit()
+                break
+        state[key] = {"loaded": loaded, "running": running}
+    return state
+
+
+def _tail(path, nbytes=65536):
+    """Last nbytes of a text file (whole file if smaller)."""
+    try:
+        size = os.path.getsize(path)
+        with open(path, "rb") as f:
+            if size > nbytes:
+                f.seek(-nbytes, os.SEEK_END)
+            return f.read().decode("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def _read_json(path, default):
+    try:
+        with open(path) as f:
+            return json.load(f)
+    except (ValueError, OSError):
+        return default
 
 
 # ---- static ----------------------------------------------------------------
@@ -78,29 +122,59 @@ def index():
 
 @app.get("/api/status")
 def api_status():
-    running = _launchctl_running()
+    services = _launchctl_state()
     spool = len(glob.glob(os.path.join(SPOOL, "seg-*.wav")))
     tlog = os.path.join(DATA, f"transcript-{datetime.now():%Y%m%d}.log")
-    lines_today = sum(1 for _ in open(tlog)) if os.path.exists(tlog) else 0
+    lines_today = 0
+    if os.path.exists(tlog):
+        with open(tlog) as f:
+            lines_today = sum(1 for _ in f)
     try:
         cfg = load_config()
-        feeds = cfg["scanner"].get("feeds") or [{"id": cfg["scanner"].get("feed_id", "")}]
     except SystemExit:
-        feeds = []
-    services = {k: {"running": running[k], "kind": "scheduled" if k in SCHEDULED else "daemon"}
-                for k in SERVICES}
-    crime_path = os.path.join(DATA, "crime.json")
+        cfg = {}
+    sc = cfg.get("scanner", {})
+    feeds = sc.get("feeds") or ([{"id": sc.get("feed_id", "")}] if sc.get("feed_id") else [])
+    for k, s in services.items():
+        s["kind"] = "scheduled" if k in SCHEDULED else "daemon"
+
     crime_last = None
-    if os.path.exists(crime_path):
+    crime = _read_json(os.path.join(DATA, "crime.json"), None)
+    if crime:
+        crime_last = (crime.get("generated") or "")[:16].replace("T", " ") or None
+
+    # newest transcript activity (staleness signal for the dashboard)
+    tlogs = glob.glob(os.path.join(DATA, "transcript-*.log"))
+    last_heard = None
+    if tlogs:
         try:
-            crime_last = json.load(open(crime_path)).get("generated", "")[:16].replace("T", " ")
-        except (ValueError, OSError):
-            crime_last = None
+            last_heard = datetime.fromtimestamp(max(os.path.getmtime(t) for t in tlogs)).isoformat(timespec="seconds")
+        except OSError:
+            pass
+
+    # alerts fired today (tail of the vault note)
+    today = datetime.now().strftime("%Y-%m-%d")
+    note = os.path.join(_vault_dir(), "Scanner Alerts.md")
+    alerts_today = sum(1 for line in _tail(note).splitlines() if line.startswith(f"- **{today}"))
+
+    quiet = False
+    if cfg:
+        try:
+            from scanner_transcribe import in_quiet_hours
+            quiet = in_quiet_hours(cfg)
+        except Exception:  # noqa: BLE001
+            quiet = False
+
     return jsonify({
         "services": services,
         "crime_last_run": crime_last,
         "spool_queue": spool,
         "transcribed_today": lines_today,
+        "alerts_today": alerts_today,
+        "last_heard": last_heard,
+        "quiet": quiet,
+        "cad_enabled": bool(cfg.get("cad", {}).get("enabled")),
+        "nws_enabled": cfg.get("nws", {}).get("enabled") is not False,
         "feeds": feeds,
         "now": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),
     })
@@ -111,65 +185,64 @@ def api_transcript():
     n = int(request.args.get("n", 60))
     tlog = os.path.join(DATA, f"transcript-{datetime.now():%Y%m%d}.log")
     rows = []
-    if os.path.exists(tlog):
-        for line in open(tlog).read().splitlines()[-n:]:
-            parts = line.split("\t")
-            if len(parts) == 3:
-                rows.append({"time": parts[0], "feed": parts[1], "text": parts[2]})
-            elif len(parts) == 2:
-                rows.append({"time": parts[0], "feed": "?", "text": parts[1]})
+    for line in _tail(tlog).splitlines()[-n:]:
+        parts = line.split("\t")
+        if len(parts) == 3:
+            rows.append({"time": parts[0], "feed": parts[1], "text": parts[2]})
+        elif len(parts) == 2:
+            rows.append({"time": parts[0], "feed": "?", "text": parts[1]})
     rows.reverse()
     return jsonify(rows)
+
+
+ALERT_LINE = re.compile(
+    r"- \*\*(.+?)\*\* \[(\w+)\] \*\*(.+?)\*\*(?: _\(feed (.+?)\)_)? (?:—|--) (.+)")
 
 
 @app.get("/api/alerts")
 def api_alerts():
     note = os.path.join(_vault_dir(), "Scanner Alerts.md")
     rows = []
-    if os.path.exists(note):
-        for line in open(note).read().splitlines():
-            m = re.match(r"- \*\*(.+?)\*\* \[(\w+)\] \*\*(.+?)\*\*(?: _\(feed (.+?)\)_)? — (.+)", line)
-            if m:
-                rows.append({"when": m.group(1), "severity": m.group(2),
-                             "reason": m.group(3), "feed": m.group(4) or "?", "text": m.group(5)})
+    for line in _tail(note, 262144).splitlines():
+        m = ALERT_LINE.match(line)
+        if m:
+            rows.append({"when": m.group(1), "severity": m.group(2),
+                         "reason": m.group(3), "feed": m.group(4) or "?", "text": m.group(5)})
     rows.reverse()
     return jsonify(rows[:100])
 
 
 @app.get("/api/crime")
 def api_crime():
-    path = os.path.join(DATA, "crime.json")
-    if not os.path.exists(path):
-        return jsonify({"generated": None, "incidents": []})
-    return jsonify(json.load(open(path)))
+    return jsonify(_read_json(os.path.join(DATA, "crime.json"),
+                              {"generated": None, "incidents": []}))
 
 
 @app.get("/api/live")
 def api_live():
     """Located scanner incidents (approximate), newest first."""
-    path = os.path.join(DATA, "live.json")
-    if not os.path.exists(path):
-        return jsonify([])
-    try:
-        items = json.load(open(path))
-    except (ValueError, OSError):
-        items = []
+    items = _read_json(os.path.join(DATA, "live.json"), [])
     return jsonify(list(reversed(items)))
 
 
 @app.get("/api/cad")
 def api_cad():
-    path = os.path.join(DATA, "cad.json")
-    if not os.path.exists(path):
-        return jsonify({"generated": None, "incidents": []})
-    return jsonify(json.load(open(path)))
+    return jsonify(_read_json(os.path.join(DATA, "cad.json"),
+                              {"generated": None, "incidents": []}))
+
+
+@app.get("/api/nws")
+def api_nws():
+    """Active NWS weather alerts for the home point (severest first)."""
+    return jsonify(_read_json(os.path.join(DATA, "nws.json"),
+                              {"generated": None, "alerts": []}))
 
 
 @app.get("/api/config")
 def api_config_get():
     if not os.path.exists(CONFIG_PATH):
         return jsonify({"error": "no config.json"}), 404
-    cfg = json.load(open(CONFIG_PATH))
+    cfg = _read_json(CONFIG_PATH, {})
     cfg.setdefault("scanner", {})["password"] = "********" if cfg.get("scanner", {}).get("password") else ""
     return jsonify(cfg)
 
@@ -201,15 +274,38 @@ def api_feeds():
 
 # ---- write / control APIs ---------------------------------------------------
 
+def _config_problem(incoming):
+    """Light validation so a buggy client can't clobber config.json with
+    garbage that takes every service down on its next config load."""
+    if not isinstance(incoming, dict):
+        return "config must be a JSON object"
+    home = incoming.get("home")
+    if not isinstance(home, dict) or not isinstance(home.get("lat"), (int, float)) \
+            or not isinstance(home.get("lng"), (int, float)):
+        return "home.lat / home.lng must be numbers"
+    r = incoming.get("radius_miles")
+    if not isinstance(r, (int, float)) or not r > 0:
+        return "radius_miles must be a number > 0"
+    if not isinstance(incoming.get("scanner", {}), dict) or not isinstance(incoming.get("alerts", {}), dict):
+        return "scanner / alerts must be objects"
+    for k in ("near_streets", "priority_keywords", "quiet_hours"):
+        if not isinstance(incoming.get("alerts", {}).get(k, []), list):
+            return f"alerts.{k} must be a list"
+    return None
+
+
 @app.post("/api/config")
 def api_config_post():
-    incoming = request.get_json(force=True)
-    cur = json.load(open(CONFIG_PATH)) if os.path.exists(CONFIG_PATH) else {}
+    incoming = request.get_json(force=True, silent=True)
+    problem = _config_problem(incoming)
+    if problem:
+        return jsonify({"error": problem}), 400
+    cur = _read_json(CONFIG_PATH, {}) if os.path.exists(CONFIG_PATH) else {}
     # never overwrite the stored password with the masked placeholder
     pw = incoming.get("scanner", {}).get("password", "")
     if pw in ("", "********"):
         incoming.setdefault("scanner", {})["password"] = cur.get("scanner", {}).get("password", "")
-    json.dump(incoming, open(CONFIG_PATH, "w"), indent=2)
+    write_json_atomic(CONFIG_PATH, incoming, indent=2)
     return jsonify({"ok": True})
 
 
@@ -234,17 +330,25 @@ def api_service(key, action):
         return jsonify({"error": "bad request"}), 400
     label = SERVICES[key]
     uid = os.getuid()
-    # never bootout a scheduled job — that unschedules it. Any action on a
+    # never bootout a scheduled job (that unschedules it). Any action on a
     # scheduled service just means "run now".
     if key in SCHEDULED:
         action = "run"
     try:
         if action == "stop":
-            subprocess.run(["launchctl", "bootout", f"gui/{uid}/{label}"], timeout=10)
-        elif action in ("start", "restart", "run"):
-            subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/{label}"], timeout=15)
+            r = subprocess.run(["launchctl", "bootout", f"gui/{uid}/{label}"],
+                               capture_output=True, text=True, timeout=10)
+        else:  # start / restart / run
+            r = subprocess.run(["launchctl", "kickstart", "-k", f"gui/{uid}/{label}"],
+                               capture_output=True, text=True, timeout=15)
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": str(e)}), 500
+    if r.returncode != 0:
+        detail = (r.stderr or r.stdout or "").strip().splitlines()
+        detail = detail[-1] if detail else f"launchctl exit {r.returncode}"
+        if "could not find service" in detail.lower():
+            detail = f"{label} is not installed. Run ./install.sh first."
+        return jsonify({"error": detail}), 409
     return jsonify({"ok": True})
 
 
@@ -253,7 +357,7 @@ _stream_cache = {}  # feed_id -> (url, epoch)
 
 @app.get("/api/stream/<feed_id>")
 def api_stream(feed_id):
-    """Proxy a feed's live audio to the browser so it can be played in-app."""
+    """Resolve a feed's live audio URL so it can be played in-app."""
     import time as _t
     import scanner_capture as sc
     try:
@@ -300,7 +404,7 @@ def main():
                               width=1180, height=820, min_size=(900, 640))
         webview.start()
     except Exception:
-        # headless / no display — just serve
+        # headless / no display: just serve
         import time
         print(f"Night Watch serving at http://127.0.0.1:{PORT}")
         while True:
