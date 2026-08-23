@@ -26,15 +26,23 @@ generic downtown location and demo data.)*
 
 ```
 crime_pull.py     KC Socrata  ──►  "Neighborhood Watch.md"  (weekly)
+nws_pull.py       api.weather.gov ──► weather chip + map polygons + alerts  (every 5 min)
 scanner_capture.py   Broadcastify ──► spool/*.wav  (rolling 30s segments)
 scanner_transcribe.py  spool/ ──► mlx-whisper ──► match ──► mist-notify + "Scanner Alerts.md"
 ```
 
 - Capture holds one ffmpeg connection to the feed and writes 16 kHz mono WAV
-  segments. It auto-reconnects on drops.
-- Transcribe gates out dead air (RMS energy) so Whisper doesn't hallucinate on
-  silence, transcribes real traffic locally, and matches each line against your
-  `near_streets` and `priority_keywords`.
+  segments. It auto-reconnects on drops, kills and relaunches a stalled ffmpeg
+  that stops producing segments, and sweeps spool audio a dead transcriber
+  never consumed so the disk can't fill.
+- Transcribe gates out dead air (peak RMS over 250 ms windows, so a short
+  transmission in a mostly-silent segment still gets through) and transcribes
+  real traffic locally. Matching is whole-word ("armed" no longer matches
+  "alarmed", street "main" no longer matches "maintain"), and Whisper
+  repetition loops are collapsed before logging. Segments older than
+  `scanner.max_segment_age_minutes` (default 60) are dropped instead of
+  transcribed, so a backlog after sleep or downtime never fires hours-late
+  alerts.
 - Matches are spoken via MIST (`mist-notify`) and appended to a vault note.
   Rate-limited to one alert per reason per 10 minutes; silent during quiet hours.
 
@@ -55,11 +63,11 @@ You need two things, both kept out of git:
      `scanner.stream_url_override` grabbed from the logged-in web player's
      Network tab (more reliable; URLs can rotate).
 
-2. **Python venv** (transcriber only):
+2. **Python venv** (transcriber + GUI):
    ```sh
-   python3 -m venv .venv && .venv/bin/pip install mlx-whisper
+   python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
    ```
-   The model downloads on first run and caches.
+   The Whisper model downloads on first run and caches.
 
 3. **Optional:** `brew install terminal-notifier` so alert notifications are
    clickable and open the app (otherwise a native notification is used).
@@ -79,18 +87,24 @@ python3 scanner_capture.py        # terminal 1
 
 A full-featured control panel (`app.py`, Flask + pywebview, http://127.0.0.1:5018):
 
-- **Dashboard**: service health pills (click to start/stop), live transcript
-  stream (feed-tagged), scanner alerts, counters, and a **Listen** control to tune
-  into any configured feed's live audio in-app (streamed via the backend).
+- **Dashboard**: service health pills (click to start/stop; a pill tells you if
+  the LaunchAgent isn't installed yet), live transcript stream (feed-tagged,
+  filterable, and hover to pause updates while you read), scanner alerts,
+  counters including a "last heard" staleness readout that goes red if capture
+  is on but nothing has been transcribed recently, and a **Listen** control to
+  tune into any configured feed's live audio in-app. The status bar shows a
+  quiet-hours chip and the worst active weather alert.
 
 ![Dashboard with live transcript and scanner alerts](docs/dashboard.png)
 
 - **Map**: Leaflet map with your home marker and radius ring. A **Layers**
   panel (top-right) toggles each layer on/off: crime pins by type (violent /
-  property / other), the optional **Live CAD** layer, and the **Live Scanner**
-  layer: incidents geocoded (approximately) from scanner alerts that drop onto
-  the map as they're heard and refresh every ~10s. Crime pins note their publish
-  lag; scanner pins are marked approximate.
+  property / other), the optional **Live CAD** layer, active **Weather**
+  warning polygons (NWS), and the **Live Scanner** layer: incidents geocoded
+  (approximately) from scanner alerts that drop onto the map as they're heard
+  and refresh every ~10s. All layers refresh in place without resetting your
+  zoom or toggles. Crime pins note their publish lag; scanner pins are marked
+  approximate.
 - **Settings**: geocode your address, set radius, add/remove feeds from the live
   KC directory, edit near-streets / priority keywords / quiet hours, toggle voice
   alerts, manage the Broadcastify login. Save and optionally restart capture in
@@ -108,9 +122,11 @@ Launch from `~/Desktop/Apps/Night Watch.app`, or `.venv/bin/python app.py`.
 
 This fills the `launchd/*.plist.template` files in for your checkout, writes real
 plists to `~/Library/LaunchAgents`, and loads them. `com.nightwatch.crime` runs
-weekly; `com.nightwatch.capture` and `com.nightwatch.transcribe` are KeepAlive
-and run continuously. (The templates use placeholders rather than hardcoded
-paths, so nothing personal is committed.)
+weekly, `com.nightwatch.nws` every 5 minutes, `com.nightwatch.cad` every 15;
+`com.nightwatch.capture` and `com.nightwatch.transcribe` are KeepAlive and run
+continuously (with a 30s throttle so a crash loop can't hammer Broadcastify).
+(The templates use placeholders rather than hardcoded paths, so nothing
+personal is committed.)
 
 ## Privacy
 
@@ -119,6 +135,21 @@ transcripts all live in gitignored paths (`config.json`, `spool/`, `data/`,
 `logs/`, `notify-*.sh`). Only `config.example.json` (generic placeholder coords)
 is committed. The launchd plists are placeholder templates filled in at install
 time, so no machine-specific paths are committed either.
+
+The GUI's API binds to loopback only, and is hardened against cross-origin
+abuse from other pages you have open: mutating endpoints require a custom
+header (which forces a CORS preflight that never passes), and every request
+must carry a loopback `Host` (blocks DNS rebinding). This matters because
+`config.json` includes `notify_command`, a path the transcriber executes.
+
+## Tests
+
+Pure-logic tests (matching, quiet hours, repetition collapse, formats) run
+with no network, audio, or config:
+
+```sh
+python3 -m unittest discover tests
+```
 
 ## Use in another city
 
@@ -145,13 +176,23 @@ minutes (`com.nightwatch.cad`), shows as the **Live CAD** map layer, and with
 `cad.alert: true` notifies on genuinely new calls near home (deduped by id). KC's
 own CAD lags, so it's off by default here.
 
+### Severe weather layer (NWS)
+
+`nws_pull.py` polls `api.weather.gov/alerts/active` for the home point every 5
+minutes: free, no auth, nationwide, genuinely real-time. Active warnings show
+as a status-bar chip (click for the map) and as polygon overlays on the map's
+**Weather** layer. New alerts at or above `nws.min_severity` (default
+`Severe`) notify like scanner alerts; anything at or above
+`nws.override_quiet_severity` (default `Extreme`, the tornado-warning tier)
+ignores quiet hours, because that's the one alert worth being woken for. On by
+default since it needs only your coordinates; set `nws.enabled: false` to turn
+it off.
+
 ### Other data sources worth adding
 
 The same "near home, real-time, on-device" pattern extends to other free, official
 feeds (good contributions):
 
-- **NWS weather alerts** (`api.weather.gov/alerts`): free, no auth, nationwide
-  real-time severe-weather/emergency alerts by point. High value, easy add.
 - **USGS earthquakes**: free real-time GeoJSON feeds.
 - **NASA FIRMS / Watch Duty**: wildfire detection (Watch Duty is West-US).
 - **State 511 / Open511**: traffic incidents and road closures.
