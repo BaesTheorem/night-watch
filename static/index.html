@@ -128,6 +128,26 @@
   .muted{color:var(--dim2)}
   .toast{position:fixed;bottom:20px;right:20px;border:1px solid var(--ink);background:#000;
     color:var(--ink);padding:12px 18px;display:none;font-size:13px;z-index:2000;max-width:420px}
+  /* source-jump modal (transcript context / official record) */
+  .modal{position:fixed;inset:0;background:rgba(0,0,0,.72);display:none;z-index:1500;
+    align-items:center;justify-content:center}
+  .modal.open{display:flex}
+  .mbox{width:min(820px,94vw);max-height:82vh;background:var(--bg);border:1px solid var(--dim2);
+    display:flex;flex-direction:column}
+  .mhead{display:flex;align-items:center;gap:12px;padding:12px 16px;border-bottom:1px solid var(--line)}
+  .mhead h2{margin:0;font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;font-weight:600}
+  .mhead .msub{color:var(--dim2);font-size:12px}
+  .mhead button{margin-left:auto}
+  .mbody{overflow:auto}
+  .mbody .row.hit{background:var(--panel2);border-left:3px solid var(--nearby);padding-left:13px}
+  .rectbl{width:100%;border-collapse:collapse;font-size:13px}
+  .rectbl td{border-bottom:1px solid var(--line);padding:7px 16px;vertical-align:top}
+  .rectbl td.k{color:var(--dim2);text-transform:uppercase;font-size:10px;letter-spacing:1.5px;
+    white-space:nowrap;width:1%}
+  .recsep{padding:9px 16px;color:var(--dim);font-size:11px;letter-spacing:1.5px;
+    text-transform:uppercase;background:var(--panel);border-bottom:1px solid var(--line)}
+  .plink{cursor:pointer;text-decoration:underline}
+  .leaflet-popup-content .plink{color:#0b57d0;font-weight:600}
 </style>
 </head>
 <body>
@@ -239,6 +259,13 @@
   </section>
 </main>
 <div class="toast" id="toast"></div>
+<div class="modal" id="modal" onclick="if(event.target===this)modalClose()">
+  <div class="mbox">
+    <div class="mhead"><h2 id="mTitle">Source</h2><span class="msub" id="mSub"></span>
+      <button class="small" onclick="modalClose()">Close</button></div>
+    <div class="mbody" id="mBody"></div>
+  </div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
@@ -270,6 +297,61 @@ function hoverPause(bodyId, chipId){
   el.addEventListener('mouseleave',()=>{el.dataset.paused='0';
     if(chip){chip.textContent='LIVE';chip.classList.remove('paused');}
     if(_pending[bodyId]!==undefined){const h=_pending[bodyId];delete _pending[bodyId];setHTML(el,h);}});
+}
+
+// ---- source-jump modal: official record / transcript context -------------
+function modalShow(title, sub, bodyHtml){
+  $('#mTitle').textContent=title; $('#mSub').innerHTML=sub; $('#mBody').innerHTML=bodyHtml;
+  $('#modal').classList.add('open');
+  const hit=$('#mBody .row.hit'); if(hit) hit.scrollIntoView({block:'center'});
+}
+function modalClose(){ $('#modal').classList.remove('open'); }
+document.addEventListener('keydown',e=>{ if(e.key==='Escape') modalClose(); });
+
+// open an external URL: window.open works in a browser; pywebview's WKWebView
+// swallows it, so fall back to the backend (which is allowlisted to the
+// configured data portals)
+function openExternal(encUrl){
+  const url=decodeURIComponent(encUrl);
+  const w=window.open(url,'_blank');
+  if(!w) post('/api/open',{url}).then(r=>{ if(r&&r.error) toast(r.error); });
+}
+
+// transcript context for a scanner pin / alert card: the surrounding minutes
+// of transcribed radio, origin line highlighted
+async function ctxOpen(encWhen, encFeed){
+  const when=decodeURIComponent(encWhen), feed=decodeURIComponent(encFeed);
+  const [date,time]=when.split(' ');
+  let r;
+  try{ r=await api(`/api/transcript-context?date=${date}&time=${encodeURIComponent(time||'')}&feed=${encodeURIComponent(feed)}&window=10`); }
+  catch(e){ toast('context fetch failed'); return; }
+  if(r.error){ toast(r.error); return; }
+  const rows=r.rows||[];
+  const body=rows.length?rows.map(x=>`<div class="row ${x.hit?'hit':''}"><span class="t">${esc(x.time)}</span>
+      <span class="feed">${esc(x.feed)}</span><span>${esc(x.text)}</span></div>`).join('')
+    :'<div class="row muted">no transcript lines survive for this window (silence-gated, or the log is gone)</div>';
+  modalShow('Transcript context', `${esc(when)} &middot; feed ${esc(feed)} &middot; &plusmn;${r.window} min`, body);
+}
+
+// official open-data record for a crime/CAD pin, fetched live from the portal
+async function recOpen(kind, encId){
+  const id=decodeURIComponent(encId);
+  let r;
+  try{ r=await api(`/api/record/${kind}/${encodeURIComponent(id)}`); }
+  catch(e){ toast('record fetch failed'); return; }
+  if(r.error){ toast(r.error); return; }
+  const rows=r.rows||[];
+  let body='';
+  rows.forEach((row,i)=>{
+    if(rows.length>1) body+=`<div class="recsep">offense line ${i+1} of ${rows.length}</div>`;
+    body+='<table class="rectbl">'+Object.entries(row)
+      .filter(([k,v])=>!k.startsWith(':')&&typeof v!=='object')
+      .map(([k,v])=>`<tr><td class="k">${esc(k.replace(/_/g,' '))}</td><td>${esc(v)}</td></tr>`)
+      .join('')+'</table>';
+  });
+  if(!rows.length) body='<div class="row muted">the portal returned no rows for this id (records lag, or it was revised)</div>';
+  const portal=`<a class="plink" onclick="openExternal('${encodeURIComponent(r.portal)}')">dataset on portal &#8599;</a>`;
+  modalShow('Official record', `${esc(r.id_field)} ${esc(id)} &middot; ${portal}`, body);
 }
 
 // tabs
@@ -401,7 +483,8 @@ async function refreshDash(){
     setHTML($('#alerts'), al.length?al.map(a=>`<div class="alert ${esc(a.severity)}">
       <div class="head2"><span class="badge ${esc(a.severity)}">${esc(a.severity)}</span>
         <span class="reason">${esc(a.reason)}</span></div>
-      <div class="meta">${esc(a.when)} &middot; feed ${esc(a.feed)}</div>
+      <div class="meta">${esc(a.when)} &middot; feed ${esc(a.feed)} &middot;
+        <span class="plink" onclick="ctxOpen('${encodeURIComponent(a.when)}','${encodeURIComponent(a.feed==='?'?'':a.feed)}')">context</span></div>
       <div class="txt">${esc(a.text)}</div></div>`).join(''):
       '<div class="row muted">no alerts yet: fires when a near-home street or priority keyword is heard</div>');
   }catch(e){ /* offline banner already handled by refreshStatus */ }
@@ -437,8 +520,9 @@ async function refreshCrime(){
     if(i.lat==null||i.lng==null) return;
     const cat=catOf(i.offense), col=CATS.find(x=>x.key===cat).color;
     groups[cat].n++;
+    const rec=i.report?`<br><span class="plink" onclick="recOpen('crime','${encodeURIComponent(i.report)}')">Official record</span>`:'';
     L.circleMarker([i.lat,i.lng],{radius:4,color:col,fillColor:col,fillOpacity:.7,weight:1})
-      .bindPopup(`<b>${esc(i.offense)}</b><br>${esc(i.address)}<br>${esc(i.date)} &middot; ${esc(i.dist_mi)} mi`).addTo(groups[cat].g);
+      .bindPopup(`<b>${esc(i.offense)}</b><br>${esc(i.address)}<br>${esc(i.date)} &middot; ${esc(i.dist_mi)} mi${rec}`).addTo(groups[cat].g);
   });
   CATS.forEach(cat=>setLayer(cat.key, groups[cat.key].g, groups[cat.key].n));
   $('#crimeMeta').textContent=`${(c.incidents||[]).length} crime incidents within ${(CFG||{}).radius_miles??'?'} mi · ${c.generated?('as of '+c.generated.slice(0,10)):'no data'} (published weeks late)`;
@@ -448,8 +532,11 @@ async function refreshCad(){
   const items=(cad.incidents||[]).filter(i=>i.lat!=null);
   if(!items.length && !(STATUS&&STATUS.cad_enabled)){ delete COUNTS.cad; if(LAYERS.cad){MAP.removeLayer(LAYERS.cad);delete LAYERS.cad;} return; }
   const g=L.layerGroup();
-  items.forEach(i=>L.circleMarker([i.lat,i.lng],{radius:5,color:'#4da6ff',fillColor:'#4da6ff',fillOpacity:.85,weight:1})
-    .bindPopup(`<b>${esc(i.type)}</b> <span style="color:#4da6ff">LIVE</span><br>${esc(i.address)}<br>${esc(i.time)} &middot; ${esc(i.dist_mi)} mi`).addTo(g));
+  items.forEach(i=>{
+    const rec=i.id?`<br><span class="plink" onclick="recOpen('cad','${encodeURIComponent(i.id)}')">Official record</span>`:'';
+    L.circleMarker([i.lat,i.lng],{radius:5,color:'#4da6ff',fillColor:'#4da6ff',fillOpacity:.85,weight:1})
+      .bindPopup(`<b>${esc(i.type)}</b> <span style="color:#4da6ff">LIVE</span><br>${esc(i.address)}<br>${esc(i.time)} &middot; ${esc(i.dist_mi)} mi${rec}`).addTo(g);
+  });
   setLayer('cad', g, items.length);
 }
 async function refreshLive(){
@@ -459,8 +546,9 @@ async function refreshLive(){
   live.forEach(i=>{
     if(i.lat==null) return;
     const col=i.severity==='priority'?'#ff453a':'#ffd60a';
+    const ctx=`<br><span class="plink" onclick="ctxOpen('${encodeURIComponent(i.time)}','${encodeURIComponent(i.feed||'')}')">Transcript context</span>`;
     L.circleMarker([i.lat,i.lng],{radius:6,color:'#fff',weight:1.5,fillColor:col,fillOpacity:.92})
-      .bindPopup(`<b>${esc(i.reason)}</b> <span style="color:#ffd60a">SCANNER</span><br>${esc(i.text)}<br>${esc(i.time)} &middot; feed ${esc(i.feed)} &middot; approx.`).addTo(g);
+      .bindPopup(`<b>${esc(i.reason)}</b> <span style="color:#ffd60a">SCANNER</span><br>${esc(i.text)}<br>${esc(i.time)} &middot; feed ${esc(i.feed)} &middot; approx.${ctx}`).addTo(g);
   });
   setLayer('live', g, live.length);
   renderLegend();

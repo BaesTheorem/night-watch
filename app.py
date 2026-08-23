@@ -238,6 +238,128 @@ def api_nws():
                               {"generated": None, "alerts": []}))
 
 
+def transcript_context(target_dt, feed, window_min):
+    """Transcript lines within +/- window_min of target_dt, oldest first.
+    Lines from the same feed within 90s of the target are flagged as hits
+    (alert live-pins carry capture time, so the origin line lands in that
+    band). Reads adjacent day files when the window crosses midnight."""
+    from datetime import timedelta
+    lo = target_dt - timedelta(minutes=window_min)
+    hi = target_dt + timedelta(minutes=window_min)
+    rows = []
+    for day in sorted({lo.date(), target_dt.date(), hi.date()}):
+        path = os.path.join(DATA, f"transcript-{day:%Y%m%d}.log")
+        if not os.path.exists(path):
+            continue
+        with open(path) as f:
+            for line in f.read().splitlines():
+                parts = line.split("\t")
+                if len(parts) == 3:
+                    tstr, lfeed, text = parts
+                elif len(parts) == 2:
+                    tstr, lfeed, text = parts[0], "?", parts[1]
+                else:
+                    continue
+                try:
+                    t = datetime.combine(day, datetime.strptime(tstr, "%H:%M:%S").time())
+                except ValueError:
+                    continue
+                if lo <= t <= hi:
+                    near = abs((t - target_dt).total_seconds()) <= 90
+                    rows.append({"date": f"{day:%Y-%m-%d}", "time": tstr, "feed": lfeed,
+                                 "text": text,
+                                 "hit": near and (feed in ("", "?") or lfeed == feed)})
+    rows.sort(key=lambda r: (r["date"], r["time"]))
+    return rows
+
+
+@app.get("/api/transcript-context")
+def api_transcript_context():
+    """Surrounding transcript for a scanner alert / live map pin."""
+    date = request.args.get("date", "")
+    hhmm = request.args.get("time", "")
+    feed = request.args.get("feed", "")
+    window = max(1, min(60, int(request.args.get("window", 10) or 10)))
+    try:
+        target = datetime.strptime(f"{date} {hhmm}", "%Y-%m-%d %H:%M")
+    except ValueError:
+        return jsonify({"error": "bad date/time (want YYYY-MM-DD and HH:MM)"}), 400
+    rows = transcript_context(target, feed, window)
+    return jsonify({"target": f"{date} {hhmm}", "feed": feed, "window": window, "rows": rows})
+
+
+_record_cache = {}  # (kind, id) -> (epoch, payload)
+
+
+@app.get("/api/record/<kind>/<path:rid>")
+def api_record(kind, rid):
+    """Fetch the official open-data row(s) for a crime/CAD incident live from
+    the configured Socrata portal (a report can span several offense rows).
+    Served to the GUI's record modal; `portal` is a provenance link."""
+    if kind not in ("crime", "cad"):
+        return jsonify({"error": "bad kind"}), 400
+    try:
+        cfg = load_config()
+    except SystemExit:
+        return jsonify({"error": "no config"}), 400
+    c = cfg.get(kind) or {}
+    domain, dataset = _layer_domain(c, kind), c.get("incidents_dataset", "")
+    if not (domain and dataset):
+        return jsonify({"error": f"{kind} layer not configured"}), 404
+    cached = _record_cache.get((kind, rid))
+    if cached and cached[0] > datetime.now().timestamp() - 600:
+        return jsonify(cached[1])
+    default_id = "report" if kind == "crime" else "incident_number"
+    idf = {**{"id": default_id}, **c.get("fields", {})}.get("id", default_id)
+    from crime_pull import soda_get
+    try:
+        rows = soda_get(domain, dataset, {idf: rid, "$limit": 10}, c.get("app_token", ""))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"error": f"portal lookup failed: {e}"}), 502
+    host = domain if domain.startswith("http") else f"https://{domain}"
+    payload = {"rows": rows, "id_field": idf, "id": rid, "portal": f"{host}/d/{dataset}/explore"}
+    _record_cache[(kind, rid)] = (datetime.now().timestamp(), payload)
+    return jsonify(payload)
+
+
+def _layer_domain(layer_cfg, kind):
+    """A layer's Socrata domain; the crime layer shares crime_pull's KC
+    default so a config without an explicit domain still resolves."""
+    return layer_cfg.get("domain") or ("data.kcmo.org" if kind == "crime" else "")
+
+
+def _open_allowlist():
+    """Hosts /api/open may hand to the OS: only the configured data portals."""
+    hosts = set()
+    try:
+        cfg = load_config()
+    except SystemExit:
+        return hosts
+    for key in ("crime", "cad"):
+        d = _layer_domain(cfg.get(key) or {}, key)
+        if d:
+            h = urllib.parse.urlsplit(d if d.startswith("http") else "https://" + d).hostname
+            if h:
+                hosts.add(h)
+    return hosts
+
+
+@app.post("/api/open")
+def api_open():
+    """Open an external record URL in the default browser. pywebview's
+    WKWebView swallows window.open, so the GUI falls back to this. Guarded:
+    https only, host must be a configured data portal."""
+    url = (request.get_json(force=True, silent=True) or {}).get("url", "")
+    try:
+        u = urllib.parse.urlsplit(url)
+    except ValueError:
+        return jsonify({"error": "bad url"}), 400
+    if u.scheme != "https" or u.hostname not in _open_allowlist():
+        return jsonify({"error": "url not allowed"}), 403
+    subprocess.run(["open", url], timeout=10, check=False)
+    return jsonify({"ok": True})
+
+
 @app.get("/api/config")
 def api_config_get():
     if not os.path.exists(CONFIG_PATH):

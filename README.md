@@ -105,7 +105,12 @@ A full-featured control panel (`app.py`, Flask + pywebview, http://127.0.0.1:501
   (approximately) from scanner alerts that drop onto the map as they're heard
   and refresh every ~10s. All layers refresh in place without resetting your
   zoom or toggles. Crime pins note their publish lag; scanner pins are marked
-  approximate.
+  approximate. Every pin's popup links to its source: crime and CAD pins open
+  the **official record** (fetched live from the open-data portal, with a
+  link to the dataset itself), and scanner pins open **transcript context**,
+  the surrounding minutes of transcribed radio with the originating lines
+  highlighted, so you can read what led up to a call and the aftermath.
+  Alert cards on the dashboard have the same context link.
 - **Settings**: geocode your address, set radius, add/remove feeds from the live
   KC directory, edit near-streets / priority keywords / quiet hours, toggle voice
   alerts, manage the Broadcastify login. Save and optionally restart capture in

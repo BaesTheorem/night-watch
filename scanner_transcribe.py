@@ -310,7 +310,7 @@ def append_live(cfg, rec):
     write_json_atomic(LIVE_PATH, items)
 
 
-def fire(cfg, severity, reason, text, feed="?"):
+def fire(cfg, severity, reason, text, feed="?", captured=None):
     key = f"{severity}:{reason.lower()}"
     now = time.time()
     if now - _recent.get(key, 0) < 600:  # 10-min rate limit per key
@@ -330,11 +330,13 @@ def fire(cfg, severity, reason, text, feed="?"):
             f.write("### Scanner Alerts\nReal-time matches from the Broadcastify feed. Newest at bottom.\n\n")
         f.write(f"- **{datetime.now().strftime('%Y-%m-%d %H:%M')}** [{severity}] **{reason}** _(feed {feed})_ -- {snippet}\n")
 
-    # plot it on the live map if we can approximately locate it
+    # plot it on the live map if we can approximately locate it. The pin
+    # carries capture time (not transcription time) so the GUI's transcript
+    # context view lands exactly on the originating line.
     loc = locate(text, cfg)
     if loc:
         append_live(cfg, {
-            "time": datetime.now().strftime("%Y-%m-%d %H:%M"),
+            "time": (captured or datetime.now()).strftime("%Y-%m-%d %H:%M"),
             "lat": loc[0], "lng": loc[1],
             "severity": severity, "reason": reason, "text": snippet, "feed": feed,
         })
@@ -457,7 +459,7 @@ def main():
                 with open(tlog, "a") as f:
                     f.write(f"{captured:%H:%M:%S}\t{feed}\t{text}\n")
                 for severity, reason in match_alerts(text, cfg):
-                    fire(cfg, severity, reason, text, feed)
+                    fire(cfg, severity, reason, text, feed, captured)
             os.remove(wav)
 
 

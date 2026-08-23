@@ -10,6 +10,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 import nws_pull  # noqa: E402
 import scanner_capture as scap  # noqa: E402
 import scanner_transcribe as st  # noqa: E402
+import app as appmod  # noqa: E402
 from app import ALERT_LINE  # noqa: E402
 
 
@@ -171,6 +172,57 @@ class TestNws(unittest.TestCase):
     def test_until_clause(self):
         self.assertIn("until", nws_pull.until_clause("2026-08-22T15:15:00-05:00"))
         self.assertEqual(nws_pull.until_clause(""), "")
+
+
+class TestTranscriptContext(unittest.TestCase):
+    def setUp(self):
+        import tempfile
+        self.tmp = tempfile.mkdtemp()
+        self.orig = appmod.DATA
+        appmod.DATA = self.tmp
+
+    def tearDown(self):
+        import shutil
+        appmod.DATA = self.orig
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def write_log(self, day, lines):
+        with open(os.path.join(self.tmp, f"transcript-{day}.log"), "w") as f:
+            f.write("\n".join(lines) + "\n")
+
+    def test_window_and_hit(self):
+        from datetime import datetime
+        self.write_log("20260818", [
+            "18:10:00\t23630\tway too early",
+            "18:25:00\t23630\tbefore",
+            "18:29:30\t23630\tthe origin line",
+            "18:29:40\t36219\tother feed same moment",
+            "18:33:00\t23630\tafter",
+            "18:45:00\t23630\tway too late",
+        ])
+        rows = appmod.transcript_context(datetime(2026, 8, 18, 18, 29), "23630", 10)
+        texts = [r["text"] for r in rows]
+        self.assertEqual(texts, ["before", "the origin line", "other feed same moment", "after"])
+        hits = [r["text"] for r in rows if r["hit"]]
+        self.assertEqual(hits, ["the origin line"])  # feed-filtered, within 90s
+
+    def test_any_feed_hit_when_unknown(self):
+        from datetime import datetime
+        self.write_log("20260818", ["18:29:30\t36219\tline"])
+        rows = appmod.transcript_context(datetime(2026, 8, 18, 18, 29), "?", 10)
+        self.assertTrue(rows[0]["hit"])
+
+    def test_crosses_midnight(self):
+        from datetime import datetime
+        self.write_log("20260817", ["23:57:00\t23630\tlate night line"])
+        self.write_log("20260818", ["00:04:00\t23630\tearly morning line"])
+        rows = appmod.transcript_context(datetime(2026, 8, 18, 0, 0), "23630", 10)
+        self.assertEqual([r["text"] for r in rows],
+                         ["late night line", "early morning line"])
+
+    def test_missing_day_is_empty(self):
+        from datetime import datetime
+        self.assertEqual(appmod.transcript_context(datetime(2026, 8, 18, 12, 0), "23630", 10), [])
 
 
 class TestWindowRms(unittest.TestCase):
