@@ -118,7 +118,17 @@ def spawn(feed, stream_url, seg):
         # stays alive, writes nothing, and the supervisor sees no exit. 30s
         # read timeout (microseconds) turns a stall into an exit + relaunch.
         "-rw_timeout", "30000000",
+        # Broadcastify's HLS carries an ID3 timed-metadata stream next to the
+        # audio, and on some feeds ffmpeg misdetects it as a second mp3 stream
+        # it then tries to probe. The default 5 MB probesize takes ~18 minutes
+        # to fill at scanner bitrates, which reads as a total stall (observed
+        # live on feed 36219: playlist advancing, zero output, watchdog
+        # cycling). 32 KB is ~7 s of stream, plenty to lock the real mp3.
+        "-probesize", "32768", "-analyzeduration", "2000000",
         "-user_agent", UA, "-i", stream_url,
+        # Pin the real audio stream (always the lower PID) so the misdetected
+        # metadata stream can never be selected for output.
+        "-map", "0:a:0",
         "-ar", "16000", "-ac", "1",
         "-f", "segment", "-segment_time", str(seg), "-reset_timestamps", "1",
         "-strftime", "1", out,
