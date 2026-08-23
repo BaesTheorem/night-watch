@@ -59,9 +59,10 @@ You need two things, both kept out of git:
      are what get matched against spoken dispatch audio. The more complete, the
      better the geo-filtering.
    - `scanner.username` / `scanner.password`: a **free** Broadcastify account.
-     Needed because free live feeds are account-gated. *Or* paste a
-     `scanner.stream_url_override` grabbed from the logged-in web player's
-     Network tab (more reliable; URLs can rotate).
+     Needed because free live feeds are account-gated. *Or* paste a per-feed
+     `stream_url` grabbed from the logged-in web player's Network tab (an HLS
+     `playlist.m3u8` since Broadcastify's mid-2026 migration; Icecast URLs on
+     feeds that still have them). ffmpeg plays either.
 
 2. **Python venv** (transcriber + GUI):
    ```sh

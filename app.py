@@ -372,16 +372,21 @@ def api_stream(feed_id):
     if cached and cached[1] > _t.time() - 1800:
         url = cached[0]
     else:
-        op = sc.login(cfg)
-        url = sc.resolve_stream(op, {**feeds[feed_id], "id": feed_id})
+        try:
+            op = sc.login(cfg)
+            url = sc.resolve_stream(op, {**feeds[feed_id], "id": feed_id})
+        except Exception as e:  # noqa: BLE001
+            return jsonify({"error": f"stream resolve failed: {e}"}), 502
         _stream_cache[feed_id] = (url, _t.time())
 
-    # Hand the browser the real Icecast URL and let WKWebView/AVFoundation play it
-    # directly, the same path the official web player and ffmpeg use. Piping the
-    # bytes back through Werkzeug produced an infinite chunked response with no
-    # icy headers, no Content-Length, and no range support, which WebKit aborts
-    # with "The operation was aborted." The CDN stream needs only a User-Agent
-    # (no cookie/token), which the browser sends automatically.
+    # Hand the browser the real stream URL (Icecast, or an HLS playlist since
+    # Broadcastify's mid-2026 migration) and let WKWebView/AVFoundation play it
+    # directly, the same path the official web player and ffmpeg use; WebKit
+    # plays HLS natively. Piping the bytes back through Werkzeug produced an
+    # infinite chunked response with no icy headers, no Content-Length, and no
+    # range support, which WebKit aborts with "The operation was aborted." The
+    # CDN needs only a User-Agent (no cookie/token), which the browser sends
+    # automatically.
     return redirect(url, code=302)
 
 

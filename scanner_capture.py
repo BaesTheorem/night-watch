@@ -72,8 +72,24 @@ def login(cfg):
     return op
 
 
+def parse_player_page(page):
+    """Pull the live audio URL out of a webPlayer page. The page hands its JS
+    player a relayUrl (legacy Icecast; empty on feeds migrated to HLS) or an
+    hlsUrl (playlist.m3u8; what free feeds serve since mid-2026). ffmpeg eats
+    either. Falls back to the old inline cdnstream scrape for ancient pages.
+    Returns "" on a miss."""
+    for pat in (r'relayUrl:\s*"([^"]+)"', r'hlsUrl:\s*"([^"]+)"'):
+        m = re.search(pat, page)
+        if m and m.group(1):
+            return m.group(1).replace("\\/", "/")
+    m = re.search(r'https?://[\w.-]*(?:cdnstream\d*|audio\d*\.broadcastify)[\w./-]+', page)
+    return m.group(0) if m else ""
+
+
 def resolve_stream(op, feed):
-    """Resolve a feed's live stream URL (override wins; else scrape player)."""
+    """Resolve a feed's live stream URL (override wins; else scrape player).
+    Raises RuntimeError on a scrape miss so one broken feed doesn't take
+    capture down for the others."""
     if feed.get("stream_url"):
         return feed["stream_url"]
     if op is None:
@@ -84,13 +100,13 @@ def resolve_stream(op, feed):
     page = op.open(
         f"https://www.broadcastify.com/webPlayer/{feed['id']}", timeout=30
     ).read().decode("utf-8", "replace")
-    m = re.search(r'https?://[\w.-]*(?:cdnstream\d*|audio\d*\.broadcastify)[\w./-]+', page)
-    if not m:
-        sys.exit(
-            f"Logged in but couldn't find the stream URL for feed {feed['id']}. "
-            "Use a per-feed stream_url override. See README."
+    url = parse_player_page(page)
+    if not url:
+        raise RuntimeError(
+            f"no stream URL in the webPlayer page for feed {feed['id']} "
+            "(feed offline, or the page changed again; a stream_url override works too)"
         )
-    return m.group(0)
+    return url
 
 
 def spawn(feed, stream_url, seg):
@@ -143,40 +159,48 @@ def main():
     if not feeds:
         sys.exit("No feeds configured. Set scanner.feeds or scanner.feed_id. See README.")
 
+    feed_by_id = {f["id"]: f for f in feeds}
     op = login(cfg)
+    op_at = time.time()
     procs = {}  # feed_id -> (feed, Popen, started_epoch)
-    for f in feeds:
-        try:
-            procs[f["id"]] = (f, spawn(f, resolve_stream(op, f), seg), time.time())
-        except SystemExit:
-            raise
-        except Exception as e:  # noqa: BLE001
-            log(f"capture: feed {f['id']} failed to start: {e!r}")
+    retry_at = {fid: 0.0 for fid in feed_by_id}  # feeds waiting to (re)start
 
-    # supervise: relaunch any ffmpeg that dies (re-login if the session went
-    # stale), and kill any that is alive but has stopped producing segments
-    # (a stall -rw_timeout didn't catch, e.g. a slow-drip connection).
+    # supervise: (re)start feeds with a 60s backoff so one broken feed can't
+    # take the others down, relaunch any ffmpeg that dies (re-login if the
+    # session may have gone stale), and kill any that is alive but has stopped
+    # producing segments (a stall -rw_timeout didn't catch).
     stall_after = 3 * seg + 60
     last_sweep = 0.0
     while True:
-        time.sleep(10)
-        if time.time() - last_sweep > 900:
+        now = time.time()
+        if now - last_sweep > 900:
             sweep_spool()
-            last_sweep = time.time()
+            last_sweep = now
         for fid, (f, p, started) in list(procs.items()):
             if p.poll() is None:
-                running_for = time.time() - started
-                if running_for > stall_after and newest_segment_age(fid) > stall_after:
+                if now - started > stall_after and newest_segment_age(fid) > stall_after:
                     log(f"capture: feed {fid} stalled (no segment in {int(stall_after)}s); killing")
                     p.kill()
                 continue
             log(f"capture: feed {fid} exited ({p.returncode}); relaunching")
+            del procs[fid]
+            retry_at[fid] = now
+        for fid, when in list(retry_at.items()):
+            if now < when:
+                continue
+            f = feed_by_id[fid]
             try:
-                if op is None or not f.get("stream_url"):
+                if not f.get("stream_url") and (op is None or now - op_at > 900):
                     op = login(cfg)
+                    op_at = now
                 procs[fid] = (f, spawn(f, resolve_stream(op, f), seg), time.time())
+                del retry_at[fid]
+            except SystemExit:
+                raise
             except Exception as e:  # noqa: BLE001
-                log(f"capture: feed {fid} relaunch failed: {e!r}; retry in 10s")
+                log(f"capture: feed {fid} start failed: {e!r}; retry in 60s")
+                retry_at[fid] = time.time() + 60
+        time.sleep(10)
 
 
 if __name__ == "__main__":

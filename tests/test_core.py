@@ -8,6 +8,7 @@ import unittest
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 import nws_pull  # noqa: E402
+import scanner_capture as scap  # noqa: E402
 import scanner_transcribe as st  # noqa: E402
 from app import ALERT_LINE  # noqa: E402
 
@@ -127,6 +128,30 @@ class TestAdFilter(unittest.TestCase):
 
     def test_dispatch_not_ad(self):
         self.assertFalse(st.looks_like_ad("Engine 30, structure fire, 12th and Vine"))
+
+
+class TestPlayerPage(unittest.TestCase):
+    def test_hls_page(self):
+        page = ('ListenPlayer.init("m", { feedId: 36219, relayUrl: "", '
+                'hlsEnabled: true, '
+                'hlsUrl: "https:\\/\\/hls-o1.broadcastify.com\\/s2\\/feed\\/36219\\/playlist.m3u8", '
+                'sessionId: "x" });')
+        self.assertEqual(scap.parse_player_page(page),
+                         "https://hls-o1.broadcastify.com/s2/feed/36219/playlist.m3u8")
+
+    def test_relay_page_wins_over_hls(self):
+        page = ('relayUrl: "https:\\/\\/broadcastify.cdnstream1.com\\/36219", '
+                'hlsUrl: "https:\\/\\/hls-o1.broadcastify.com\\/s2\\/feed\\/36219\\/playlist.m3u8"')
+        self.assertEqual(scap.parse_player_page(page),
+                         "https://broadcastify.cdnstream1.com/36219")
+
+    def test_legacy_inline_url(self):
+        page = 'var url = "https://audio12.broadcastify.com/36219.mp3";'
+        self.assertEqual(scap.parse_player_page(page),
+                         "https://audio12.broadcastify.com/36219.mp3")
+
+    def test_miss_returns_empty(self):
+        self.assertEqual(scap.parse_player_page("<html>nothing here</html>"), "")
 
 
 class TestNws(unittest.TestCase):
