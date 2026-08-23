@@ -350,7 +350,7 @@ async function recOpen(kind, encId){
       .join('')+'</table>';
   });
   if(!rows.length) body='<div class="row muted">the portal returned no rows for this id (records lag, or it was revised)</div>';
-  const portal=`<a class="plink" onclick="openExternal('${encodeURIComponent(r.portal)}')">dataset on portal &#8599;</a>`;
+  const portal=`<a class="plink" onclick="openExternal('${encodeURIComponent(r.portal)}')">this report on the portal &#8599;</a>`;
   modalShow('Official record', `${esc(r.id_field)} ${esc(id)} &middot; ${portal}`, body);
 }
 

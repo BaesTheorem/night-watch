@@ -289,6 +289,43 @@ def api_transcript_context():
 
 
 _record_cache = {}  # (kind, id) -> (epoch, payload)
+_view_cols_cache = {}  # (domain, dataset) -> (epoch, [fieldName, ...])
+
+
+def _view_columns(domain, dataset):
+    """A Socrata view's column fieldNames (day-cached; they basically never
+    change). Needed to deep-link the portal's explore UI: its query URLs are
+    only accepted when the SELECT lists the view's columns exactly, so
+    SELECT * hard-errors ("mismatch between expected outputColumn and found
+    view column")."""
+    key = (domain, dataset)
+    cached = _view_cols_cache.get(key)
+    if cached and cached[0] > datetime.now().timestamp() - 86400:
+        return cached[1]
+    host = domain if domain.startswith("http") else f"https://{domain}"
+    try:
+        req = urllib.request.Request(f"{host}/api/views/{dataset}.json",
+                                     headers={"User-Agent": "night-watch/1.0"})
+        meta = json.load(urllib.request.urlopen(req, timeout=20))
+        cols = [c["fieldName"] for c in meta.get("columns", [])
+                if not c.get("fieldName", ":").startswith(":")]
+    except Exception:  # noqa: BLE001
+        cols = []
+    if cols:
+        _view_cols_cache[key] = (datetime.now().timestamp(), cols)
+    return cols
+
+
+def record_portal_url(host, dataset, idf, rid, cols):
+    """Deep link to one record in the portal's explore UI (filtered grid,
+    'Showing row 1 of 1'). Falls back to the plain dataset page when the
+    column list is unavailable."""
+    if not cols:
+        return f"{host}/d/{dataset}/explore"
+    sel = ", ".join(f"`{c}`" for c in cols)
+    rid_soql = str(rid).replace("'", "''")
+    q = urllib.parse.quote(f"SELECT {sel} WHERE `{idf}` = '{rid_soql}'", safe="")
+    return f"{host}/d/{dataset}/explore/query/{q}/page/filter"
 
 
 @app.get("/api/record/<kind>/<path:rid>")
@@ -317,7 +354,8 @@ def api_record(kind, rid):
     except Exception as e:  # noqa: BLE001
         return jsonify({"error": f"portal lookup failed: {e}"}), 502
     host = domain if domain.startswith("http") else f"https://{domain}"
-    payload = {"rows": rows, "id_field": idf, "id": rid, "portal": f"{host}/d/{dataset}/explore"}
+    portal = record_portal_url(host, dataset, idf, rid, _view_columns(domain, dataset))
+    payload = {"rows": rows, "id_field": idf, "id": rid, "portal": portal}
     _record_cache[(kind, rid)] = (datetime.now().timestamp(), payload)
     return jsonify(payload)
 

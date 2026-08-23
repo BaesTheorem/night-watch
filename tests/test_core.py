@@ -4,6 +4,7 @@ import os
 import re
 import sys
 import unittest
+import urllib.parse
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
@@ -172,6 +173,26 @@ class TestNws(unittest.TestCase):
     def test_until_clause(self):
         self.assertIn("until", nws_pull.until_clause("2026-08-22T15:15:00-05:00"))
         self.assertEqual(nws_pull.until_clause(""), "")
+
+
+class TestRecordPortalUrl(unittest.TestCase):
+    def test_deep_link_shape(self):
+        url = appmod.record_portal_url("https://data.kcmo.org", "f7wj-ckmw",
+                                       "report", "KC26049660", ["report", "offense"])
+        self.assertTrue(url.startswith("https://data.kcmo.org/d/f7wj-ckmw/explore/query/"))
+        self.assertTrue(url.endswith("/page/filter"))
+        # backticked columns and quoted id survive percent-encoding
+        self.assertIn("%60report%60", url)
+        self.assertIn("%27KC26049660%27", url)
+        self.assertNotIn(" ", url)
+
+    def test_quote_in_id_is_escaped(self):
+        url = appmod.record_portal_url("https://x.gov", "abcd-1234", "id", "O'Brien", ["id"])
+        self.assertIn(urllib.parse.quote("'O''Brien'", safe=""), url)
+
+    def test_fallback_without_columns(self):
+        self.assertEqual(appmod.record_portal_url("https://x.gov", "abcd-1234", "id", "1", []),
+                         "https://x.gov/d/abcd-1234/explore")
 
 
 class TestTranscriptContext(unittest.TestCase):
