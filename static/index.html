@@ -11,7 +11,7 @@
   :root{
     --bg:#000; --panel:#0c0c0d; --panel2:#111113; --line:#222226; --ink:#fff;
     --dim:#9a9da3; --dim2:#62656b; --ok:#fff; --red:#ff453a; --orange:#ff9f0a;
-    --priority:#ff453a; --nearby:#ff9f0a;
+    --wx:#bf5af2; --priority:#ff453a; --nearby:#ff9f0a;
   }
   *{box-sizing:border-box}
   body{margin:0;background:var(--bg);color:var(--ink);
@@ -27,9 +27,9 @@
   nav button:hover{color:var(--ink)}
   nav button.active{color:var(--ink)}
   .statusbar{display:flex;align-items:center;gap:10px;padding:9px 24px;background:var(--panel);
-    border-bottom:1px solid var(--line)}
+    border-bottom:1px solid var(--line);flex-wrap:wrap}
   .clock{margin-left:14px;color:var(--dim2);font-size:12px;font-variant-numeric:tabular-nums;letter-spacing:.5px}
-  .svc-pills{display:flex;gap:8px}
+  .svc-pills{display:flex;gap:8px;flex-wrap:wrap}
   .listen{margin-left:auto;display:flex;align-items:center;gap:6px}
   .listen select{background:var(--bg);border:1px solid var(--line);color:var(--ink);
     padding:3px 7px;font-family:inherit;font-size:12px;max-width:210px}
@@ -42,18 +42,33 @@
   .pill.on .dot{background:var(--ok)}
   .pill.scheduled .dot{background:none;border:1px solid var(--dim)}
   .pill.scheduled.on .dot{background:var(--ink);border-color:var(--ink)}
+  .pill.absent .dot{background:var(--orange);border-color:var(--orange)}
   .pill small{color:var(--dim)}
+  .chip{display:flex;align-items:center;gap:6px;padding:4px 11px;border:1px solid var(--line);
+    font-size:12px;letter-spacing:.5px;color:var(--dim);user-select:none}
+  .chip.wx{border-color:var(--orange);color:var(--orange);cursor:pointer}
+  .chip.wx.extreme{background:var(--red);border-color:var(--red);color:#fff}
+  .offline{display:none;padding:8px 24px;background:var(--red);color:#fff;font-size:12px;
+    letter-spacing:1px;font-weight:700}
   main{padding:22px 24px}
   .tab{display:none}.tab.active{display:block}
-  .stats{display:grid;grid-template-columns:repeat(4,1fr);gap:1px;background:var(--line);
+  .stats{display:grid;grid-template-columns:repeat(5,1fr);gap:1px;background:var(--line);
     border:1px solid var(--line);margin-bottom:22px}
-  .stat{background:var(--bg);padding:17px 20px}
-  .stat .v{font-size:32px;font-weight:700;letter-spacing:-1px;line-height:1}
+  .stat{background:var(--bg);padding:17px 20px;min-width:0}
+  .stat .v{font-size:32px;font-weight:700;letter-spacing:-1px;line-height:1;white-space:nowrap}
+  .stat .v.stale{color:var(--red)}
+  .stat .v.dimval{color:var(--dim2)}
   .stat .k{color:var(--dim2);text-transform:uppercase;font-size:10px;letter-spacing:1.5px;margin-top:7px}
+  .stat .sub{color:var(--dim2);font-size:11px;margin-top:4px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
   .cols{display:grid;grid-template-columns:1fr 1fr;gap:16px}
   .panel{border:1px solid var(--line);background:var(--bg)}
-  .panel h2{margin:0;font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;
-    font-weight:600;padding:13px 16px;border-bottom:1px solid var(--line)}
+  .panel .head{display:flex;align-items:center;gap:10px;padding:10px 16px;border-bottom:1px solid var(--line)}
+  .panel h2{margin:0;font-size:11px;letter-spacing:2px;color:var(--dim);text-transform:uppercase;font-weight:600}
+  .panel .head input{width:auto;flex:1;max-width:220px;margin-left:auto;background:var(--panel);
+    border:1px solid var(--line);color:var(--ink);padding:4px 8px;font-size:12px;font-family:inherit}
+  .panel .head .live{font-size:10px;letter-spacing:1px;color:var(--dim2);margin-left:auto}
+  .panel .head input + .live{margin-left:0}
+  .panel .head .live.paused{color:var(--orange)}
   .panel .body{max-height:64vh;overflow:auto}
   .row{padding:10px 16px;border-bottom:1px solid var(--line);display:flex;gap:11px}
   .row:last-child{border-bottom:none}
@@ -64,7 +79,7 @@
   .alert:last-child{border-bottom:none}
   .alert.priority{border-left-color:var(--priority)}
   .alert.nearby{border-left-color:var(--nearby)}
-  .alert .head{display:flex;align-items:center;gap:9px;margin-bottom:5px}
+  .alert .head2{display:flex;align-items:center;gap:9px;margin-bottom:5px}
   .alert .reason{font-weight:700;font-size:15px}
   .alert .meta{color:var(--dim2);font-size:12px;margin-bottom:3px}
   .alert .txt{color:var(--dim);font-size:13px}
@@ -86,7 +101,6 @@
   .legrow i{width:10px;height:10px;border-radius:50%;flex:none;opacity:.25}
   .legrow.on i{opacity:1}
   .legrow .ct{margin-left:auto;color:var(--dim2);font-variant-numeric:tabular-nums;font-size:12px}
-  .legrow.off i{box-shadow:none}
   form .field{margin-bottom:16px}
   label{display:block;color:var(--dim);text-transform:uppercase;font-size:10px;letter-spacing:1.5px;
     margin-bottom:6px;font-weight:600}
@@ -113,7 +127,7 @@
   .feedlist .feeditem .x{color:var(--red);cursor:pointer;margin-left:auto;font-size:12px}
   .muted{color:var(--dim2)}
   .toast{position:fixed;bottom:20px;right:20px;border:1px solid var(--ink);background:#000;
-    color:var(--ink);padding:12px 18px;display:none;font-size:13px}
+    color:var(--ink);padding:12px 18px;display:none;font-size:13px;z-index:2000;max-width:420px}
 </style>
 </head>
 <body>
@@ -134,19 +148,29 @@
 </header>
 <div class="statusbar">
   <div class="svc-pills" id="pills"></div>
+  <span id="chips" style="display:flex;gap:8px"></span>
   <div class="listen">
     <select id="listenFeed"></select>
     <button class="listenbtn" id="listenBtn" onclick="toggleListen()">&#9654; LISTEN</button>
   </div>
   <span class="clock" id="clock">--:--:--</span>
 </div>
+<div class="offline" id="offline">BACKEND UNREACHABLE &middot; RETRYING</div>
 <audio id="player"></audio>
 <main>
   <section class="tab active" id="dash">
     <div class="stats" id="stats"></div>
     <div class="cols">
-      <div class="panel"><h2>Live Transcript</h2><div class="body" id="transcript"></div></div>
-      <div class="panel"><h2>Scanner Alerts</h2><div class="body" id="alerts"></div></div>
+      <div class="panel">
+        <div class="head"><h2>Live Transcript</h2>
+          <input id="trFilter" placeholder="filter&hellip;" oninput="renderTranscript()">
+          <span class="live" id="trLive">LIVE</span></div>
+        <div class="body" id="transcript"></div>
+      </div>
+      <div class="panel">
+        <div class="head"><h2>Scanner Alerts</h2><span class="live" id="alLive">LIVE</span></div>
+        <div class="body" id="alerts"></div>
+      </div>
     </div>
   </section>
 
@@ -178,11 +202,22 @@
             <label class="switch"><input type="checkbox" id="voiceToggle"><span class="track"></span>
               <span class="lbl">Speak alerts aloud (MIST voice + alert sound)</span></label>
           </div>
+          <div class="field"><label>Severe weather (NWS)</label>
+            <label class="switch"><input type="checkbox" id="nwsToggle"><span class="track"></span>
+              <span class="lbl">Alert on National Weather Service warnings</span></label>
+            <div class="inline" style="margin-top:8px;max-width:280px">
+              <select id="nwsSev">
+                <option value="Moderate">Moderate and up</option>
+                <option value="Severe">Severe and up</option>
+                <option value="Extreme">Extreme only</option>
+              </select>
+            </div>
+          </div>
         </div>
         <div>
           <div class="field"><label>Active feeds</label>
             <div class="feedlist" id="feedlist"></div>
-            <div class="inline"><select id="feedpick"><option>loading directory…</option></select>
+            <div class="inline"><select id="feedpick"><option>loading directory&hellip;</option></select>
               <button class="small" type="button" onclick="addFeed()">Add</button></div>
           </div>
           <div class="field"><label>Broadcastify account</label>
@@ -190,6 +225,10 @@
             <input id="bcpass" type="password" placeholder="password (leave blank to keep)" style="margin-top:6px">
           </div>
           <div class="field"><label>Whisper model</label><input id="model"></div>
+          <div class="field"><label>Drop segments older than (minutes)</label>
+            <input id="maxage" type="number" step="5" min="5" placeholder="60">
+            <div class="muted" style="font-size:11px;margin-top:4px">After downtime, backlogged audio older than this is discarded instead of alerting late.</div>
+          </div>
           <div class="inline">
             <button class="act" type="button" onclick="saveCfg()">Save config</button>
             <button class="act" type="button" onclick="saveCfg(true)">Save &amp; restart capture</button>
@@ -204,10 +243,34 @@
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
-let CFG=null, MAP=null, mapDrawn=false, allFeeds=[];
+let CFG=null, allFeeds=[];
 
-function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';setTimeout(()=>t.style.display='none',2200);}
-const api=(u,o)=>fetch(u,o).then(r=>r.json());
+function toast(m){const t=$('#toast');t.textContent=m;t.style.display='block';
+  clearTimeout(t._h);t._h=setTimeout(()=>t.style.display='none',2600);}
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+// GET helper; POST helper adds the X-NightWatch header the backend requires
+const api=u=>fetch(u).then(r=>r.json());
+const post=(u,body)=>fetch(u,{method:'POST',
+  headers:{'Content-Type':'application/json','X-NightWatch':'1'},
+  body:JSON.stringify(body===undefined?{}:body)}).then(r=>r.json());
+
+// change-aware rendering + hover-pause: polling must never yank a panel the
+// user is reading, and identical payloads must not rebuild the DOM (that
+// kills text selection and scroll position every few seconds)
+const _last={}, _pending={};
+function setHTML(el, html){
+  if(el.dataset.paused==='1'){ _pending[el.id]=html; return; }
+  if(_last[el.id]===html) return;
+  _last[el.id]=html; el.innerHTML=html;
+}
+function hoverPause(bodyId, chipId){
+  const el=document.getElementById(bodyId), chip=document.getElementById(chipId);
+  el.addEventListener('mouseenter',()=>{el.dataset.paused='1';
+    if(chip){chip.textContent='PAUSED';chip.classList.add('paused');}});
+  el.addEventListener('mouseleave',()=>{el.dataset.paused='0';
+    if(chip){chip.textContent='LIVE';chip.classList.remove('paused');}
+    if(_pending[bodyId]!==undefined){const h=_pending[bodyId];delete _pending[bodyId];setHTML(el,h);}});
+}
 
 // tabs
 function showTab(name){
@@ -222,33 +285,69 @@ window.addEventListener('hashchange',()=>{const t=location.hash.slice(1);if(t)sh
 
 // header
 setInterval(()=>$('#clock').textContent=new Date().toLocaleTimeString(),1000);
-const SVC=['capture','transcribe','crime'];
+let STATUS=null, WX=null;
+
+function agoMin(iso, nowStr){
+  if(!iso) return null;
+  const a=new Date(iso.replace(' ','T')), b=nowStr?new Date(nowStr.replace(' ','T')):new Date();
+  return Math.max(0, Math.round((b-a)/60000));
+}
+function pillHTML(k, svc, s){
+  if(!svc.loaded)
+    return `<div class="pill absent" title="LaunchAgent not installed &middot; run ./install.sh"
+      onclick="toast('${k} is not installed. Run ./install.sh in the repo, then reload.')">
+      <span class="dot"></span>${k}<small>not installed</small></div>`;
+  if(svc.kind==='scheduled'){
+    const lbl=svc.running?'running':'scheduled';
+    const last=(k==='crime'&&s.crime_last_run)?`last pull ${s.crime_last_run}`:'';
+    return `<div class="pill scheduled ${svc.running?'on':''}" title="scheduled job ${esc(last)} &middot; click to run now"
+      onclick="runService('${k}')"><span class="dot"></span>${k}<small>${lbl}</small></div>`;
+  }
+  return `<div class="pill ${svc.running?'on':''}" onclick="toggle('${k}',${svc.running})">
+    <span class="dot"></span>${k}<small>${svc.running?'on':'off'}</small></div>`;
+}
 async function refreshStatus(){
-  const s=await api('/api/status');
-  $('#pills').innerHTML=SVC.map(k=>{
-    const svc=s.services[k]||{running:false,kind:'daemon'};
-    if(svc.kind==='scheduled'){
-      const lbl=svc.running?'running':'scheduled';
-      const last=s.crime_last_run?`last pull ${s.crime_last_run}`:'no data yet';
-      return `<div class="pill scheduled ${svc.running?'on':''}" title="weekly job · ${last} · click to run now"
-        onclick="runService('${k}')"><span class="dot"></span>${k}<small>${lbl}</small></div>`;
-    }
-    return `<div class="pill ${svc.running?'on':''}" onclick="toggle('${k}',${svc.running})">
-      <span class="dot"></span>${k}<small>${svc.running?'on':'off'}</small></div>`;
-  }).join('');
-  $('#stats').innerHTML=[
-    ['transcribed today',s.transcribed_today],['spool queue',s.spool_queue],
-    ['feeds',(s.feeds||[]).length],['',(s.feeds||[]).map(f=>f.name||f.id).join(', ')||'—']
-  ].map(([k,v])=>`<div class="stat"><div class="v">${typeof v==='number'?v:''}</div>
-    <div class="k">${k||'active feeds'}</div>${typeof v==='number'?'':'<div class="muted" style="font-size:11px">'+v+'</div>'}</div>`).join('');
+  let s;
+  try{ s=await api('/api/status'); $('#offline').style.display='none'; }
+  catch(e){ $('#offline').style.display='block'; return; }
+  STATUS=s;
+  const keys=['capture','transcribe','crime'];
+  if(s.cad_enabled) keys.push('cad');
+  if(s.nws_enabled) keys.push('nws');
+  setHTML($('#pills'), keys.map(k=>pillHTML(k, s.services[k]||{loaded:false}, s)).join(''));
+
+  // status chips: quiet hours + worst active weather alert
+  try{ WX=await api('/api/nws'); }catch(e){ WX=null; }
+  const chips=[];
+  if(s.quiet) chips.push('<span class="chip" title="quiet hours active: alerts are silent">&#9790; QUIET</span>');
+  const wx=(WX&&WX.alerts&&WX.alerts[0])||null;
+  if(wx) chips.push(`<span class="chip wx ${wx.severity==='Extreme'?'extreme':''}" onclick="showTab('map')"
+      title="${esc(wx.headline||wx.event)}">&#9888; ${esc(wx.event).toUpperCase()}</span>`);
+  setHTML($('#chips'), chips.join(''));
+
+  // stats
+  const capOn=(s.services.capture||{}).running;
+  const mins=agoMin(s.last_heard, s.now);
+  const heard=mins==null?'-':(mins<1?'now':(mins<60?mins+'m':(mins<1440?Math.floor(mins/60)+'h':Math.floor(mins/1440)+'d')));
+  const heardCls=(capOn&&mins!=null&&mins>15)?'stale':(capOn?'':'dimval');
+  const heardSub=capOn?(mins!=null&&mins>15?'capture on, nothing heard':'ago'):'capture off';
+  setHTML($('#stats'),[
+    {v:s.transcribed_today,k:'transcribed today'},
+    {v:s.alerts_today,k:'alerts today'},
+    {v:heard,k:'last heard',cls:heardCls,sub:heardSub},
+    {v:s.spool_queue,k:'spool queue'},
+    {v:(s.feeds||[]).length,k:'feeds',sub:(s.feeds||[]).map(f=>f.name||f.id).join(', ')||'-'},
+  ].map(t=>`<div class="stat"><div class="v ${t.cls||''}">${t.v}</div><div class="k">${t.k}</div>${t.sub?`<div class="sub" title="${esc(t.sub)}">${esc(t.sub)}</div>`:''}</div>`).join(''));
   populateListen(s.feeds);
 }
-// in-app audio: tune into a live feed via the backend stream proxy
+
+// in-app audio: tune into a live feed (backend resolves the stream URL)
 let PLAYING=null;
 function populateListen(feeds){
   const sel=$('#listenFeed'); if(!sel) return;
   const cur=sel.value;
-  sel.innerHTML=(feeds||[]).map(f=>`<option value="${f.id}">${esc(f.name||f.id)}</option>`).join('');
+  const html=(feeds||[]).map(f=>`<option value="${esc(f.id)}">${esc(f.name||f.id)}</option>`).join('');
+  if(_last.listenFeed!==html){ _last.listenFeed=html; sel.innerHTML=html; }
   if(cur&&[...sel.options].some(o=>o.value===cur)) sel.value=cur;
 }
 function toggleListen(){
@@ -260,118 +359,151 @@ function toggleListen(){
   const id=sel.value; if(!id){toast('no feed selected');return;}
   p.src='/api/stream/'+encodeURIComponent(id);
   p.play().then(()=>{
-    PLAYING=id; btn.classList.add('on'); btn.innerHTML='&#9632; '+sel.options[sel.selectedIndex].text;
+    PLAYING=id; btn.classList.add('on'); btn.innerHTML='&#9632; '+esc(sel.options[sel.selectedIndex].text);
   }).catch(e=>{toast('audio failed: '+e.message); p.removeAttribute('src');});
 }
 function changeListen(){ if(PLAYING){ toggleListen(); toggleListen(); } }
 
-// voice alert toggle — saves immediately so it takes effect on the next alert
+// voice alert toggle saves immediately so it takes effect on the next alert
 async function setVoice(){
   if(!CFG) return;
   CFG.alerts.voice=$('#voiceToggle').checked;
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(CFG)});
-  toast('voice alerts '+(CFG.alerts.voice?'on':'off'));
+  const r=await post('/api/config',CFG);
+  toast(r.error||('voice alerts '+(CFG.alerts.voice?'on':'off')));
 }
 
-async function toggle(k,on){await fetch(`/api/service/${k}/${on?'stop':'restart'}`,{method:'POST'});toast(`${k} ${on?'stopped':'started'}`);setTimeout(refreshStatus,800);}
-async function runService(k){await fetch(`/api/service/${k}/run`,{method:'POST'});toast(`${k} pull started`);setTimeout(refreshStatus,1500);}
+async function toggle(k,on){
+  const r=await post(`/api/service/${k}/${on?'stop':'restart'}`);
+  toast(r.error||`${k} ${on?'stopped':'started'}`);
+  setTimeout(refreshStatus,800);
+}
+async function runService(k){
+  const r=await post(`/api/service/${k}/run`);
+  toast(r.error||`${k} run started`);
+  setTimeout(refreshStatus,1500);
+}
 
+// dashboard panels
+let TR_ROWS=[];
+function renderTranscript(){
+  const q=$('#trFilter').value.trim().toLowerCase();
+  const rows=q?TR_ROWS.filter(r=>(r.text+' '+r.feed).toLowerCase().includes(q)):TR_ROWS;
+  const html=rows.length?rows.map(r=>`<div class="row"><span class="t">${esc(r.time)}</span>
+    <span class="feed">${esc(r.feed)}</span><span>${esc(r.text)}</span></div>`).join('')
+    :`<div class="row muted">${q?'no lines match the filter':'waiting for traffic&hellip;'}</div>`;
+  setHTML($('#transcript'), html);
+}
 async function refreshDash(){
-  const tr=await api('/api/transcript?n=80');
-  $('#transcript').innerHTML=tr.length?tr.map(r=>`<div class="row"><span class="t">${r.time}</span>
-    <span class="feed">${r.feed}</span><span>${esc(r.text)}</span></div>`).join(''):'<div class="row muted">waiting for traffic…</div>';
-  const al=await api('/api/alerts');
-  $('#alerts').innerHTML=al.length?al.map(a=>`<div class="alert ${a.severity}">
-    <div class="head"><span class="badge ${a.severity}">${a.severity}</span>
-      <span class="reason">${esc(a.reason)}</span></div>
-    <div class="meta">${a.when} · feed ${a.feed}</div>
-    <div class="txt">${esc(a.text)}</div></div>`).join(''):
-    '<div class="row muted">no alerts yet — fires when a near-home street or priority keyword is heard</div>';
+  try{
+    TR_ROWS=await api('/api/transcript?n=120');
+    renderTranscript();
+    const al=await api('/api/alerts');
+    setHTML($('#alerts'), al.length?al.map(a=>`<div class="alert ${esc(a.severity)}">
+      <div class="head2"><span class="badge ${esc(a.severity)}">${esc(a.severity)}</span>
+        <span class="reason">${esc(a.reason)}</span></div>
+      <div class="meta">${esc(a.when)} &middot; feed ${esc(a.feed)}</div>
+      <div class="txt">${esc(a.text)}</div></div>`).join(''):
+      '<div class="row muted">no alerts yet: fires when a near-home street or priority keyword is heard</div>');
+  }catch(e){ /* offline banner already handled by refreshStatus */ }
 }
-const esc=s=>(s||'').replace(/[&<>]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;'}[c]));
 
-// map — incidents grouped into toggleable category layers
+// map: incidents grouped into toggleable category layers
 const CATS=[
   {key:'violent', label:'Violent',  color:'#ff453a', test:o=>/murder|homicide|shoot|assault \(agg|robbery|weapon|rape|sex|kidnap|arson/i.test(o)},
   {key:'property',label:'Property', color:'#ff9f0a', test:o=>/burglar|stolen|stealing|theft|auto|larceny|vandal|property|damage|fraud|forgery/i.test(o)},
   {key:'other',   label:'Other',    color:'#6a6e73', test:()=>true},
 ];
 const catOf=o=>(CATS.find(c=>c.test(o))||CATS[2]).key;
-let MAP_LAYERS={}, OVERLAY=null, MAP_ACTIVE={violent:true,property:true,other:true,cad:true,live:true}, MAP_COUNTS=null;
+let MAP=null, LAYERS={}, COUNTS={}, ACTIVE={violent:true,property:true,other:true,cad:true,live:true,nws:true};
 
-async function drawMap(){
-  const c=await api('/api/crime');
+function setLayer(key, group, count){
+  if(LAYERS[key]) MAP.removeLayer(LAYERS[key]);
+  LAYERS[key]=group; COUNTS[key]=count;
+  if(ACTIVE[key]) group.addTo(MAP);
+}
+async function ensureMap(){
+  if(MAP) return;
   const cfg=CFG||await api('/api/config'); CFG=cfg;
-  if(!MAP){
-    MAP=L.map('nwmap',{attributionControl:false}).setView([cfg.home.lat,cfg.home.lng],14);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(MAP);
-  }
-  if(mapDrawn) return; mapDrawn=true;
-  // clear any previous overlay/category layers (e.g. after a refresh)
-  if(OVERLAY) MAP.removeLayer(OVERLAY);
-  Object.values(MAP_LAYERS).forEach(l=>MAP.removeLayer(l));
-  const home=cfg.home;
-  OVERLAY=L.layerGroup().addTo(MAP);
-  L.circleMarker([home.lat,home.lng],{radius:7,color:'#fff',fillColor:'#fff',fillOpacity:1,weight:2}).addTo(OVERLAY).bindPopup('Home');
-  L.circle([home.lat,home.lng],{radius:cfg.radius_miles*1609.34,color:'#fff',weight:1,opacity:.5,fill:false}).addTo(OVERLAY);
-  MAP_LAYERS={}; MAP_COUNTS={violent:0,property:0,other:0};
-  CATS.forEach(cat=>{MAP_LAYERS[cat.key]=L.layerGroup(); if(MAP_ACTIVE[cat.key]) MAP_LAYERS[cat.key].addTo(MAP);});
+  MAP=L.map('nwmap',{attributionControl:false}).setView([cfg.home.lat,cfg.home.lng],14);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',{maxZoom:19}).addTo(MAP);
+  const home=cfg.home, ov=L.layerGroup().addTo(MAP);
+  L.circleMarker([home.lat,home.lng],{radius:7,color:'#fff',fillColor:'#fff',fillOpacity:1,weight:2}).addTo(ov).bindPopup('Home');
+  L.circle([home.lat,home.lng],{radius:cfg.radius_miles*1609.34,color:'#fff',weight:1,opacity:.5,fill:false}).addTo(ov);
+}
+async function refreshCrime(){
+  const c=await api('/api/crime');
+  const groups={}; CATS.forEach(cat=>groups[cat.key]={g:L.layerGroup(),n:0});
   (c.incidents||[]).forEach(i=>{
     if(i.lat==null||i.lng==null) return;
     const cat=catOf(i.offense), col=CATS.find(x=>x.key===cat).color;
-    MAP_COUNTS[cat]++;
+    groups[cat].n++;
     L.circleMarker([i.lat,i.lng],{radius:4,color:col,fillColor:col,fillOpacity:.7,weight:1})
-      .bindPopup(`<b>${esc(i.offense)}</b><br>${esc(i.address)}<br>${i.date} · ${i.dist_mi} mi`).addTo(MAP_LAYERS[cat]);
+      .bindPopup(`<b>${esc(i.offense)}</b><br>${esc(i.address)}<br>${esc(i.date)} &middot; ${esc(i.dist_mi)} mi`).addTo(groups[cat].g);
   });
-  // live CAD layer (only if a real-time CAD source is configured + pulled)
-  const cad=await api('/api/cad');
-  if((cad.incidents||[]).length){
-    MAP_LAYERS.cad=L.layerGroup(); if(MAP_ACTIVE.cad) MAP_LAYERS.cad.addTo(MAP);
-    MAP_COUNTS.cad=0;
-    cad.incidents.forEach(i=>{
-      if(i.lat==null) return; MAP_COUNTS.cad++;
-      L.circleMarker([i.lat,i.lng],{radius:5,color:'#4da6ff',fillColor:'#4da6ff',fillOpacity:.85,weight:1})
-        .bindPopup(`<b>${esc(i.type)}</b> <span style="color:#4da6ff">LIVE</span><br>${esc(i.address)}<br>${i.time} · ${i.dist_mi} mi`).addTo(MAP_LAYERS.cad);
-    });
-  }
-  $('#crimeMeta').textContent=`${(c.incidents||[]).length} crime incidents within ${cfg.radius_miles} mi · ${c.generated?('as of '+c.generated.slice(0,10)):'no data'} (published weeks late)`;
-  MAP.setView([home.lat,home.lng],14);
-  await refreshLive();   // adds the live scanner layer + renders the legend
+  CATS.forEach(cat=>setLayer(cat.key, groups[cat.key].g, groups[cat.key].n));
+  $('#crimeMeta').textContent=`${(c.incidents||[]).length} crime incidents within ${(CFG||{}).radius_miles??'?'} mi · ${c.generated?('as of '+c.generated.slice(0,10)):'no data'} (published weeks late)`;
 }
-// live scanner incidents (approximate, geocoded from alerts) — refreshed often
+async function refreshCad(){
+  const cad=await api('/api/cad');
+  const items=(cad.incidents||[]).filter(i=>i.lat!=null);
+  if(!items.length && !(STATUS&&STATUS.cad_enabled)){ delete COUNTS.cad; if(LAYERS.cad){MAP.removeLayer(LAYERS.cad);delete LAYERS.cad;} return; }
+  const g=L.layerGroup();
+  items.forEach(i=>L.circleMarker([i.lat,i.lng],{radius:5,color:'#4da6ff',fillColor:'#4da6ff',fillOpacity:.85,weight:1})
+    .bindPopup(`<b>${esc(i.type)}</b> <span style="color:#4da6ff">LIVE</span><br>${esc(i.address)}<br>${esc(i.time)} &middot; ${esc(i.dist_mi)} mi`).addTo(g));
+  setLayer('cad', g, items.length);
+}
 async function refreshLive(){
   if(!MAP) return;
   const live=await api('/api/live');
-  if(MAP_LAYERS.live) MAP.removeLayer(MAP_LAYERS.live);
-  MAP_LAYERS.live=L.layerGroup();
-  if(!MAP_COUNTS) MAP_COUNTS={};
-  MAP_COUNTS.live=live.length;
-  if(MAP_ACTIVE.live) MAP_LAYERS.live.addTo(MAP);
+  const g=L.layerGroup();
   live.forEach(i=>{
     if(i.lat==null) return;
     const col=i.severity==='priority'?'#ff453a':'#ffd60a';
     L.circleMarker([i.lat,i.lng],{radius:6,color:'#fff',weight:1.5,fillColor:col,fillOpacity:.92})
-      .bindPopup(`<b>${esc(i.reason)}</b> <span style="color:#ffd60a">SCANNER</span><br>${esc(i.text)}<br>${i.time} · feed ${i.feed} · approx.`).addTo(MAP_LAYERS.live);
+      .bindPopup(`<b>${esc(i.reason)}</b> <span style="color:#ffd60a">SCANNER</span><br>${esc(i.text)}<br>${esc(i.time)} &middot; feed ${esc(i.feed)} &middot; approx.`).addTo(g);
   });
+  setLayer('live', g, live.length);
   renderLegend();
 }
+async function refreshNws(){
+  const w=await api('/api/nws');
+  const alerts=(w.alerts||[]);
+  if(!alerts.length){ delete COUNTS.nws; if(LAYERS.nws){MAP.removeLayer(LAYERS.nws);delete LAYERS.nws;} return; }
+  const g=L.layerGroup();
+  alerts.forEach(a=>{
+    if(!a.geometry) return;
+    L.geoJSON(a.geometry,{style:{color:'#bf5af2',weight:1.5,fillColor:'#bf5af2',fillOpacity:.12}})
+      .bindPopup(`<b>${esc(a.event)}</b> <span style="color:#bf5af2">NWS</span><br>${esc(a.headline||a.area)}`)
+      .addTo(g);
+  });
+  setLayer('nws', g, alerts.length);
+}
 function legRow(key,label,color){
-  return `<div class="legrow ${MAP_ACTIVE[key]?'on':''}" onclick="toggleCat('${key}')">
-    <i style="background:${color}"></i><span>${label}</span><span class="ct">${(MAP_COUNTS&&MAP_COUNTS[key])||0}</span></div>`;
+  return `<div class="legrow ${ACTIVE[key]?'on':''}" onclick="toggleCat('${key}')">
+    <i style="background:${color}"></i><span>${label}</span><span class="ct">${COUNTS[key]||0}</span></div>`;
 }
 function renderLegend(){
-  if(!MAP_COUNTS) return;
   const rows=CATS.map(c=>legRow(c.key,c.label,c.color));
-  if('cad' in MAP_COUNTS) rows.push(legRow('cad','Live CAD','#4da6ff'));
-  if('live' in MAP_COUNTS) rows.push(legRow('live','Live Scanner','#ffd60a'));
+  if('cad' in COUNTS) rows.push(legRow('cad','Live CAD','#4da6ff'));
+  if('live' in COUNTS) rows.push(legRow('live','Live Scanner','#ffd60a'));
+  if('nws' in COUNTS) rows.push(legRow('nws','Weather','#bf5af2'));
   $('#maplegend').innerHTML='<h3>Layers</h3>'+rows.join('');
 }
 function toggleCat(k){
-  MAP_ACTIVE[k]=!MAP_ACTIVE[k];
-  if(MAP_LAYERS[k]){ if(MAP_ACTIVE[k]) MAP_LAYERS[k].addTo(MAP); else MAP.removeLayer(MAP_LAYERS[k]); }
+  ACTIVE[k]=!ACTIVE[k];
+  if(LAYERS[k]){ if(ACTIVE[k]) LAYERS[k].addTo(MAP); else MAP.removeLayer(LAYERS[k]); }
   renderLegend();
 }
-async function runCrime(){await fetch('/api/run-crime',{method:'POST'});toast('crime pull started (~2s)');setTimeout(()=>{mapDrawn=false;drawMap();},3000);}
+async function drawMap(){
+  await ensureMap();
+  await Promise.all([refreshCrime(),refreshCad(),refreshNws()]);
+  await refreshLive();  // also renders the legend
+}
+async function runCrime(){
+  const r=await post('/api/run-crime');
+  toast(r.error||'crime pull started (~2s)');
+  setTimeout(async()=>{await refreshCrime();renderLegend();},3000);
+}
 
 // settings
 async function loadCfg(){
@@ -382,16 +514,19 @@ async function loadCfg(){
   $('#keywords').value=(c.alerts.priority_keywords||[]).join('\n');
   $('#quiet').value=(c.alerts.quiet_hours||[]).join('\n');
   $('#voiceToggle').checked=c.alerts.voice!==false;
+  $('#nwsToggle').checked=!c.nws||c.nws.enabled!==false;
+  $('#nwsSev').value=(c.nws&&c.nws.min_severity)||'Severe';
   $('#bcuser').value=c.scanner.username||'';
   $('#bcpass').value='';
   $('#model').value=c.scanner.whisper_model||'';
+  $('#maxage').value=c.scanner.max_segment_age_minutes||60;
   renderFeeds();
   const dir=await api('/api/feeds'); allFeeds=Array.isArray(dir)?dir:[];
-  $('#feedpick').innerHTML=allFeeds.map(f=>`<option value="${f.id}">${f.id} · ${f.name}</option>`).join('')||'<option>directory unavailable</option>';
+  $('#feedpick').innerHTML=allFeeds.map(f=>`<option value="${esc(f.id)}">${esc(f.id)} &middot; ${esc(f.name)}</option>`).join('')||'<option>directory unavailable</option>';
 }
 function renderFeeds(){
   const feeds=CFG.scanner.feeds||[];
-  $('#feedlist').innerHTML=feeds.map((f,i)=>`<div class="feeditem"><b>${f.id}</b> <span class="muted">${f.name||''}</span>
+  $('#feedlist').innerHTML=feeds.map((f,i)=>`<div class="feeditem"><b>${esc(f.id)}</b> <span class="muted">${esc(f.name||'')}</span>
     <span class="x" onclick="rmFeed(${i})">remove</span></div>`).join('')||'<div class="muted">no feeds</div>';
 }
 function addFeed(){const id=$('#feedpick').value;const f=allFeeds.find(x=>x.id===id)||{id,name:id};
@@ -400,7 +535,7 @@ function addFeed(){const id=$('#feedpick').value;const f=allFeeds.find(x=>x.id==
 function rmFeed(i){CFG.scanner.feeds.splice(i,1);renderFeeds();}
 async function geocode(){
   const a=$('#addr').value.trim();if(!a)return;
-  const r=await api('/api/geocode',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({address:a})});
+  const r=await post('/api/geocode',{address:a});
   if(r.error){toast('geocode: '+r.error);return;}
   CFG.home.lat=r.lat;CFG.home.lng=r.lng;$('#coords').textContent=`${r.lat}, ${r.lng}  (${r.display})`;toast('geocoded');
 }
@@ -411,20 +546,27 @@ async function saveCfg(restart){
   c.alerts.priority_keywords=$('#keywords').value.split('\n').map(s=>s.trim()).filter(Boolean);
   c.alerts.quiet_hours=$('#quiet').value.split('\n').map(s=>s.trim()).filter(Boolean);
   c.alerts.voice=$('#voiceToggle').checked;
+  c.nws={...(c.nws||{}),enabled:$('#nwsToggle').checked,min_severity:$('#nwsSev').value};
   c.scanner.username=$('#bcuser').value.trim();
   if($('#bcpass').value) c.scanner.password=$('#bcpass').value;
   c.scanner.whisper_model=$('#model').value.trim();
-  await fetch('/api/config',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(c)});
-  if(restart) await fetch('/api/service/capture/restart',{method:'POST'});
-  toast(restart?'saved + capture restarting':'saved');
+  c.scanner.max_segment_age_minutes=parseInt($('#maxage').value)||60;
+  const r=await post('/api/config',c);
+  if(r.error){toast('not saved: '+r.error);return;}
+  if(restart){
+    const rr=await post('/api/service/capture/restart');
+    toast(rr.error?('saved, but restart failed: '+rr.error):'saved + capture restarting');
+  } else toast('saved');
 }
 
 $('#listenFeed').onchange=changeListen;
 $('#voiceToggle').onchange=setVoice;
+hoverPause('transcript','trLive'); hoverPause('alerts','alLive');
 refreshStatus(); refreshDash();
 setInterval(refreshStatus,6000); setInterval(refreshDash,5000);
-// live scanner incidents pop onto the map as they're heard
+// live layers keep moving while the map is open; slower layers refresh too
 setInterval(()=>{ if(MAP && $('#map').classList.contains('active')) refreshLive(); }, 10000);
+setInterval(()=>{ if(MAP && $('#map').classList.contains('active')){ refreshCrime(); refreshCad(); refreshNws(); } }, 60000);
 if(location.hash && location.hash!=='#dash') showTab(location.hash.slice(1));
 </script>
 </body>
